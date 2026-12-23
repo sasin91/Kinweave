@@ -6,7 +6,9 @@
 
 class AReedBall;
 class AReedCreature;
+class AReedMat;
 class UReedBridge;
+class UReedGuestWindow;
 struct FInputKeyEventArgs;
 
 UCLASS()
@@ -34,6 +36,12 @@ private:
 
     UPROPERTY()
     TObjectPtr<AReedBall> Ball;
+
+    UPROPERTY()
+    TObjectPtr<UReedGuestWindow> GuestWindow;
+
+    UPROPERTY()
+    TObjectPtr<AReedMat> Mats[2];
 
     UPROPERTY()
     TObjectPtr<AReedCreature> Creatures[2];

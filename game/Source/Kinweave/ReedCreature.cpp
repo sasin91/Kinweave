@@ -101,7 +101,7 @@ void AReedCreature::Move(float DeltaSeconds)
 
         const FVector Here = GetActorLocation();
         const FVector ReturnPoint = ReturnTarget.IsValid() ? ReturnTarget->GetActorLocation() : Home;
-        const FVector Goal = Ball->GetActorLocation().GetClampedToMaxSize2D(1800.);
+        const FVector Goal = Ball->GetActorLocation().GetClampedToMaxSize2D(2200.);
         const FVector ToGoal(Goal.X - Here.X, Goal.Y - Here.Y, 0.);
         const double Distance = ToGoal.Size();
         const FVector ToReturn(ReturnPoint.X - Here.X, ReturnPoint.Y - Here.Y, 0.);
@@ -163,7 +163,7 @@ void AReedCreature::Move(float DeltaSeconds)
     const bool bPlaying = IsValid(Target);
     const bool bChasing = Reaction == TEXT("chase");
     const FVector Here = GetActorLocation();
-    const FVector Goal = bPlaying ? Target->GetActorLocation().GetClampedToMaxSize2D(1800.) : Home;
+    const FVector Goal = bPlaying ? Target->GetActorLocation().GetClampedToMaxSize2D(2200.) : Home;
     const FVector ToGoal(Goal.X - Here.X, Goal.Y - Here.Y, 0.);
     const double Distance = ToGoal.Size();
     const double Gap = bPlaying ? 80. : 0.;

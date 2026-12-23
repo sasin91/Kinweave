@@ -44,19 +44,26 @@ case "${1:-}" in
         ;;
     local)
         shift
-        local_args=(-game -windowed -ResX=1600 -ResY=800 -KinweaveSplitScreen)
+        extra_args=()
+        split_screen=0
         offline=0
         for arg in "$@"; do
             case "$arg" in
-                --gamepad-p2) local_args+=(-KinweaveGamepadP2) ;;
-                --horizontal) local_args+=(-KinweaveSplitHorizontal) ;;
+                --split) split_screen=1 ;;
+                --gamepad-p2) extra_args+=(-KinweaveGamepadP2) ;;
+                --horizontal) extra_args+=(-KinweaveSplitHorizontal) ;;
                 --offline) offline=1 ;;
                 *)
-                    echo 'Usage: tools/reedwake local [--gamepad-p2] [--horizontal] [--offline]' >&2
+                    echo 'Usage: tools/reedwake local [--split] [--gamepad-p2] [--horizontal] [--offline]' >&2
                     exit 2
                     ;;
             esac
         done
+        if (( split_screen )); then
+            local_args=(-game -windowed -ResX=1600 -ResY=800 -KinweaveSplitScreen ${extra_args[@]+"${extra_args[@]}"})
+        else
+            local_args=(-game -windowed -ResX=1280 -ResY=720 -KinweaveDualWindow ${extra_args[@]+"${extra_args[@]}"})
+        fi
         if (( offline )); then
             local_args+=(-KinweaveOffline)
         else
@@ -65,7 +72,7 @@ case "${1:-}" in
         exec "$editor" "$project" /Engine/Maps/Entry "${flags[@]}" "${local_args[@]}"
         ;;
     *)
-        echo 'Usage: tools/reedwake build|game-build|world|host|join|offline|local [--gamepad-p2] [--horizontal] [--offline]' >&2
+        echo 'Usage: tools/reedwake build|game-build|world|host|join|offline|local [--split] [--gamepad-p2] [--horizontal] [--offline]' >&2
         exit 2
         ;;
 esac

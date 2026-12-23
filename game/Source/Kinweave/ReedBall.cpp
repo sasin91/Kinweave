@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
 AReedBall::AReedBall()
@@ -27,6 +28,12 @@ AReedBall::AReedBall()
     Sphere->SetAngularDamping(1.3f);
     Sphere->SetUseCCD(true);
     Sphere->SetSimulatePhysics(true);
+}
+
+void AReedBall::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AReedBall, CurrentSurface);
 }
 
 void AReedBall::BeginPlay()
@@ -169,9 +176,46 @@ void AReedBall::Tick(float DeltaSeconds)
     }
 
     const FVector Position = GetActorLocation();
-    if (Position.SizeSquared2D() > FMath::Square(1900.0) || Position.Z < 0)
+    EReedSurface NewSurface = EReedSurface::Grass;
+    if (Position.Z <= 55.0)
+    {
+        NewSurface = AReedClearing::SurfaceAt(GetWorld(), Position);
+        switch (NewSurface)
+        {
+        case EReedSurface::Clay:
+            Sphere->SetLinearDamping(0.18f);
+            break;
+        case EReedSurface::Shallows:
+        {
+            Sphere->SetLinearDamping(1.4f);
+            const FVector Vel = Sphere->GetPhysicsLinearVelocity();
+            const double DeltaY = FMath::Clamp(120.0 - Vel.Y, -60.0, 120.0);
+            Sphere->AddImpulse(FVector(0.0, DeltaY * DeltaSeconds * 2.5, 0.0), NAME_None, true);
+            break;
+        }
+        case EReedSurface::Mat:
+            Sphere->SetLinearDamping(5.5f);
+            break;
+        case EReedSurface::Grass:
+        default:
+            Sphere->SetLinearDamping(0.65f);
+            break;
+        }
+    }
+    else
+    {
+        Sphere->SetLinearDamping(0.65f);
+    }
+    if (CurrentSurface != NewSurface)
+    {
+        CurrentSurface = NewSurface;
+        ForceNetUpdate();
+    }
+
+    if (Position.SizeSquared2D() > FMath::Square(2400.0) || Position.Z < 0)
     {
         SetActorLocation(FVector(0, 0, 35), false, nullptr, ETeleportType::ResetPhysics);
+        CurrentSurface = EReedSurface::Grass;
         ForceNetUpdate();
     }
 }

@@ -4,6 +4,8 @@
 #include "GameFramework/Character.h"
 #include "ReedPlayer.generated.h"
 
+class AReedMat;
+class UCameraComponent;
 class UStaticMeshComponent;
 
 UENUM()
@@ -11,7 +13,8 @@ enum class EReedIntent : uint8
 {
     Retrieve,
     Throw,
-    Kick
+    Kick,
+    Mat
 };
 
 UCLASS()
@@ -37,6 +40,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Reedwake")
     void Kick();
 
+    UFUNCTION(BlueprintCallable, Category = "Reedwake")
+    void ToggleMat();
+
+    UCameraComponent* GetViewCamera() const { return ViewCamera; }
+
 protected:
     virtual void BeginPlay() override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
@@ -49,6 +57,9 @@ private:
 
     UFUNCTION()
     void OnRep_Slot();
+
+    UPROPERTY()
+    TObjectPtr<UCameraComponent> ViewCamera;
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Tunic;
@@ -68,6 +79,16 @@ private:
         WaitPartnerReturn,
         SplitGuestGrabForDrop,
         SplitWaitGuestDrop,
+        SurfaceWalkClay,
+        SurfacePickupMat,
+        SurfaceCarryMatToClay,
+        SurfaceWalkOntoMat,
+        SurfaceFetchBallForMat,
+        SurfaceAimThrowToMat,
+        SurfaceWatchMatCatch,
+        SurfaceFetchBallForShallows,
+        SurfaceCarryBallToShallows,
+        SurfaceWatchShallowsDrift,
         Done
     };
 
@@ -89,5 +110,10 @@ private:
     int32 CancelVerifyTicks = 0;
     bool bLoggedCancelVerified = false;
     TWeakObjectPtr<AActor> SmokeMoveTarget;
+    bool bHasSmokeMovePoint = false;
+    FVector SmokeMovePoint = FVector::ZeroVector;
+    TWeakObjectPtr<AReedMat> PlacedMat;
+    bool bSawShallows = false;
+    double ShallowsStartY = 0.0;
 #endif
 };

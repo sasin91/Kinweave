@@ -17,7 +17,10 @@
 #include "ReedBridge.h"
 #include "ReedClearing.h"
 #include "ReedCreature.h"
+#include "ReedGuestWindow.h"
+#include "ReedMat.h"
 #include "ReedPlayer.h"
+#include "Widgets/SWindow.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogReedwake, Log, All);
 
@@ -26,7 +29,7 @@ namespace
 bool IsPlayerTwoKey(const FKey& Key)
 {
     return Key == EKeys::I || Key == EKeys::J || Key == EKeys::K || Key == EKeys::L ||
-           Key == EKeys::U || Key == EKeys::O || Key == EKeys::P ||
+           Key == EKeys::U || Key == EKeys::O || Key == EKeys::P || Key == EKeys::H ||
            Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right;
 }
 }
@@ -52,6 +55,8 @@ void AReedGameMode::InitGame(const FString& Map, const FString& Options, FString
 void AReedGameMode::StartPlay()
 {
     Ball = GetWorld()->SpawnActor<AReedBall>(FVector(0, 0, 35), FRotator::ZeroRotator);
+    Mats[0] = GetWorld()->SpawnActor<AReedMat>(FVector(620, -240, 0), FRotator::ZeroRotator);
+    Mats[1] = GetWorld()->SpawnActor<AReedMat>(FVector(620, 240, 0), FRotator::ZeroRotator);
     for (int32 Index = 0; Index < 2; ++Index)
     {
         const double Side = Index == 0 ? -1. : 1.;
@@ -60,17 +65,26 @@ void AReedGameMode::StartPlay()
         Creatures[Index]->Initialize(Index + 1);
     }
     Super::StartPlay();
-    if (FParse::Param(FCommandLine::Get(), TEXT("KinweaveSplitScreen")) &&
-        GetWorld()->GetNetMode() != NM_DedicatedServer)
+    const bool bDualWindow = FParse::Param(FCommandLine::Get(), TEXT("KinweaveDualWindow"));
+    const bool bSplitScreen = FParse::Param(FCommandLine::Get(), TEXT("KinweaveSplitScreen"));
+    if ((bDualWindow || bSplitScreen) && GetWorld()->GetNetMode() != NM_DedicatedServer)
     {
         UGameMapsSettings* Settings = GetMutableDefault<UGameMapsSettings>();
-        Settings->bUseSplitscreen = true;
-        Settings->TwoPlayerSplitscreenLayout =
-            FParse::Param(FCommandLine::Get(), TEXT("KinweaveSplitHorizontal"))
-                ? ETwoPlayerSplitScreenType::Horizontal
-                : ETwoPlayerSplitScreenType::Vertical;
         Settings->SetSkipAssigningGamepadToPlayer1(
             FParse::Param(FCommandLine::Get(), TEXT("KinweaveGamepadP2")));
+        const bool bUseDual = bDualWindow && !bSplitScreen;
+        if (bUseDual)
+        {
+            Settings->bUseSplitscreen = false;
+        }
+        else
+        {
+            Settings->bUseSplitscreen = true;
+            Settings->TwoPlayerSplitscreenLayout =
+                FParse::Param(FCommandLine::Get(), TEXT("KinweaveSplitHorizontal"))
+                    ? ETwoPlayerSplitScreenType::Horizontal
+                    : ETwoPlayerSplitScreenType::Vertical;
+        }
 
         if (UGameInstance* GI = GetGameInstance(); GI && GI->GetNumLocalPlayers() < 2)
         {
@@ -78,7 +92,29 @@ void AReedGameMode::StartPlay()
         }
         if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
         {
-            Viewport->UpdateActiveSplitscreenType();
+            if (bUseDual)
+            {
+                Viewport->SetForceDisableSplitscreen(true);
+                if (TSharedPtr<SWindow> MainWindow = Viewport->GetWindow(); MainWindow.IsValid())
+                {
+                    MainWindow->SetTitle(FText::FromString(TEXT("Kinweave \u2014 Pip (Player 1)")));
+                }
+                if (UGameInstance* GI = GetGameInstance(); GI && GI->GetNumLocalPlayers() >= 2)
+                {
+                    if (ULocalPlayer* Second = GI->GetLocalPlayerByIndex(1); Second && Second->PlayerController)
+                    {
+                        if (AReedPlayer* GuestPlayer = Cast<AReedPlayer>(Second->PlayerController->GetPawn()))
+                        {
+                            GuestWindow = NewObject<UReedGuestWindow>(this);
+                            GuestWindow->Open(GetWorld(), GuestPlayer);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                Viewport->UpdateActiveSplitscreenType();
+            }
             Viewport->OnOverrideInputKey().BindUObject(this, &AReedGameMode::RouteSplitScreenKey);
         }
     }
@@ -87,6 +123,11 @@ void AReedGameMode::StartPlay()
 
 void AReedGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (GuestWindow)
+    {
+        GuestWindow->Close();
+        GuestWindow = nullptr;
+    }
     if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
     {
         Viewport->OnOverrideInputKey().Unbind();
@@ -156,6 +197,15 @@ APawn* AReedGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* Pl
 void AReedGameMode::Logout(AController* Player)
 {
     if (Ball) Ball->DropIfHeldBy(Player->GetPawn());
+    for (AReedMat* Mat : Mats)
+    {
+        if (Mat) Mat->DropIfHeldBy(Player->GetPawn());
+    }
+    if (Player == Seats[1].Get() && GuestWindow)
+    {
+        GuestWindow->Close();
+        GuestWindow = nullptr;
+    }
     for (auto& Seat : Seats)
     {
         if (Seat.Get() == Player) Seat.Reset();

@@ -10,17 +10,17 @@ A cooperative fantasy RPG experiment. The first question is whether two people a
 
 Run `tools/reedwake build` from the repository root. Set `UE_ROOT` if Unreal lives outside `/opt/unreal-engine`. Try `tools/reedwake offline` for one window without persistence.
 
-For two people on one machine, start `tools/reedwake world` in one terminal and `tools/reedwake local` in a second. It opens a single 1600x800 vertical split-screen window where both players act simultaneously (add `--horizontal` for top/bottom split, `--gamepad-p2` to give Gamepad 0 to Player 2, or `--offline` to skip saving). For separate networked windows, run `host` then `join` in order; only the focused window takes input in that mode. See the [playtest guide](docs/playtest.md).
+For two people on one machine, start `tools/reedwake world` in one terminal and `tools/reedwake local` in a second. It opens **two separate 1280x720 windows** (Pip and Moss) where both players act simultaneously regardless of which window is focused (add `--split` for single-window split-screen, `--horizontal` with `--split` for top/bottom split, `--gamepad-p2` to give Gamepad 0 to Player 2, or `--offline` to skip saving). For separate networked windows, run `host` then `join` in order; only the focused window takes input in that mode. See the [playtest guide](docs/playtest.md).
 
 | Command | What it starts |
 | --- | --- |
 | `tools/reedwake world` | Laravel Rust and the saved profiles |
-| `tools/reedwake local` | One 1600x800 split-screen window with Pip (`p1`) and Moss (`p2`) simultaneously |
+| `tools/reedwake local` | Two 1280x720 windows with Pip (`p1`) and Moss (`p2`) simultaneously (`--split` for one split-screen window) |
 | `tools/reedwake host` | First networked window, server and Pip |
 | `tools/reedwake join` | Second networked window and Moss, once the clearing has loaded |
 | `tools/reedwake offline` | One local window without persistence |
 
-**Player 1 (`p1`, Pip):** Move with **WASD**, look with the mouse, **E** to retrieve, **left-click** to throw, **right-click** to kick a loose ball. **Player 2 (`p2`, Moss in `local`):** Move with **I/J/K/L**, look with the **arrow keys**, **U** to retrieve, **O** to throw, **P** to kick. Gamepads work alongside keyboard controls (`--gamepad-p2` assigns Gamepad 0 to Player 2 while Player 1 keeps keyboard and mouse). Try retrieving near Moss before throwing. See [Linux setup and limitations](docs/unreal.md).
+**Player 1 (`p1`, Pip):** Move with **WASD**, look with the mouse, **E** to retrieve, **left-click** to throw, **right-click** to kick a loose ball, **F** to pick up or lay down a woven rush mat. **Player 2 (`p2`, Moss in `local`):** Move with **I/J/K/L**, look with the **arrow keys**, **U** to retrieve, **O** to throw, **P** to kick, **H** for a rush mat. Gamepads work alongside keyboard controls (**X/Square** for a rush mat; `--gamepad-p2` assigns Gamepad 0 to Player 2 while Player 1 keeps keyboard and mouse). Try retrieving near Moss before throwing, or carrying a rush mat out onto the eastern wet clay bank beside the shallow river. See [Linux setup and limitations](docs/unreal.md).
 
 ## Try the headless version
 

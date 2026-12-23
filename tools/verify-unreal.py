@@ -290,6 +290,48 @@ def test_split_screen():
             print("Reedwake split-screen smoke test passed", flush=True)
 
 
+def test_dual_window():
+    """Suite 3: single-process dual-window contest, bidirectional pass and guest removal."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="dual-rust-0")
+            rust_port = read_rust_port(rust)
+            dual = session.unreal(
+                "dual",
+                "/Engine/Maps/Entry",
+                "-game",
+                "-KinweaveDualWindow",
+                f"-KinweavePort={rust_port}",
+                "-ReedTest=split",
+            )
+            for message in (
+                "Reedwake ready at revision 0",
+                "Joined p1",
+                "Joined p2",
+                "ReedTest p1 pass-complete",
+                "ReedTest p2 pass-complete",
+                "ReedTest split-guest-removed",
+                "ReedTest p1 recovered-after-drop",
+            ):
+                wait_for(dual, message, timeout=90)
+
+            text = dual[1].read_text(errors="replace")
+            p1_match = re.search(r"ReedTest p1 holder=([12])", text)
+            p2_match = re.search(r"ReedTest p2 holder=([12])", text)
+            assert p1_match and p2_match, f"Missing initial holder log lines in {dual[1]}"
+            w1, w2 = p1_match.group(1), p2_match.group(1)
+            assert w1 == w2 and w1 in {"1", "2"}, (
+                f"Dual-window players disagreed on initial contest winner: p1={w1}, p2={w2}"
+            )
+            print(f"Dual-window initial contest winner agreed: {w1}", flush=True)
+
+            assert_no_skipped_saves(dual[1])
+            save = wait_for_revision(world, 3, timeout=10)
+            assert save["revision"] >= 3
+            print("Reedwake dual-window smoke test passed", flush=True)
+
+
 def test_latency_contest():
     """Suite 3: contested pickup, bidirectional pass and guest disconnect under packet lag."""
     with tempfile.TemporaryDirectory() as directory:
@@ -438,12 +480,42 @@ def test_pip_tap():
             print("Reedwake Pip tap smoke test passed", flush=True)
 
 
+def test_clearing_m3():
+    """Suite 6: riverbank clay surface, movable rush mat and shallow river drift."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="clearing-m3-rust-0")
+            rust_port = read_rust_port(rust)
+            clearing = session.unreal(
+                "clearing_m3",
+                "/Engine/Maps/Entry",
+                "-game",
+                f"-KinweavePort={rust_port}",
+                "-ReedTest=surfaces",
+            )
+            for marker in (
+                "ReedTest surface=clay",
+                "ReedTest mat-held",
+                "ReedTest mat-placed",
+                "ReedTest surface=mat",
+                "ReedTest mat-caught-ball",
+                "ReedTest shallows-drift",
+            ):
+                wait_for(clearing, marker, timeout=60)
+
+            assert_no_skipped_saves(clearing[1])
+            print("Reedwake clearing M3 smoke test passed", flush=True)
+
+
 def main():
     suites = {
         "persistence": test_persistence,
         "split": test_split_screen,
+        "dual": test_dual_window,
         "latency": test_latency_contest,
         "pip_tap": test_pip_tap,
+        "clearing_m3": test_clearing_m3,
     }
     requested = sys.argv[1:] or list(suites)
     unknown = [name for name in requested if name not in suites]

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ReedClearing.h"
 #include "ReedBall.generated.h"
 
 class APawn;
@@ -14,6 +15,9 @@ class KINWEAVE_API AReedBall : public AActor
 
 public:
     AReedBall();
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Reedwake")
+    EReedSurface CurrentSurface = EReedSurface::Grass;
 
     UFUNCTION(BlueprintPure, Category = "Reedwake")
     APawn* GetHolder() const;
@@ -29,6 +33,7 @@ protected:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void OnRep_AttachmentReplication() override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 private:
     UPROPERTY(VisibleAnywhere)

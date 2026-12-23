@@ -35,3 +35,13 @@ Pip's crouch-and-tap experiment is now implemented in Unreal for playtesting. Wh
 Keep the tap separate from the pickup nudge. Both states are transient and Unreal-only: collecting the ball (or the ball leaving reach, accelerating above `500 cm/s`, or rising above `85 cm`) during `crouch` cancels cleanly without tapping. Pip makes at most one tap per chase. A tap starts no further chase and creates no memory, bond or Rust observation. Moss stays unchanged for comparison and never enters `crouch` or `tap`.
 
 After human playtests, keep the change if players start setting up returns and can still pass to each other freely. If they steer around Pip to protect the ball, try a visible invitation without the impulse. If they already involve Pip without using the return, check what they would miss by keeping it.
+
+## Across the eastern bank (Milestone 3)
+
+East of the central meadow, the clearing opens onto three distinct surfaces before reaching the outer reed bank:
+
+- **Wet clay bank** (`X ∈ [920, 1380], |Y| <= 950`): dark ochre clay streaked with slick puddles that softens footing unless covered.
+- **Shallow river** (`X ∈ [1380, 1980], |Y| <= 1150`): teal-slate water marked with lighter downstream current streaks along `+Y`, stepping pebbles and flanking reed clumps. Loose balls and footing feel the gentle downstream drift.
+- **Mossy far shore** (`X ∈ [1980, 2320], |Y| <= 1050`): a quiet green-gold bank across the shallows so wading over feels like reaching somewhere separate from the meadow.
+
+Movable **woven rush mats** (`~190 × 130 cm`) sit flat on the ground and can be picked up and tucked under an arm (`F` for Pip, `H` for Moss, `X`/Square on gamepad), then laid down ahead of you. When flat, a mat overrides the surface underneath (`AReedClearing::SurfaceAt`): it gives firm footing on slippery wet clay and catches rolling balls that pass across it. Everything on the riverbank and mats stays purely physical and Unreal-side—no new memory, bond or Rust persistence rules are added.

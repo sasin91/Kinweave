@@ -4,14 +4,25 @@
 #include "GameFramework/Actor.h"
 #include "ReedClearing.generated.h"
 
+UENUM(BlueprintType)
+enum class EReedSurface : uint8
+{
+    Grass,
+    Clay,
+    Shallows,
+    Mat
+};
+
 // A single replicated anchor builds the same placeholder landscape on each peer.
 UCLASS()
-class AReedClearing : public AActor
+class KINWEAVE_API AReedClearing : public AActor
 {
     GENERATED_BODY()
 
 public:
     AReedClearing();
+
+    static EReedSurface SurfaceAt(UWorld* World, const FVector& Location);
 
 protected:
     virtual void BeginPlay() override;

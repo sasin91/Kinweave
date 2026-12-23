@@ -17,7 +17,9 @@
 #include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "ReedBall.h"
+#include "ReedClearing.h"
 #include "ReedCreature.h"
+#include "ReedMat.h"
 #include "TimerManager.h"
 #include "ReedGameMode.h"
 #include "ReedShapes.h"
@@ -36,9 +38,9 @@ AReedPlayer::AReedPlayer()
     Arm->TargetOffset = FVector(0, 0, 185);
     Arm->SocketOffset = FVector(0, 120, 0);
     Arm->bUsePawnControlRotation = true;
-    auto* Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("View"));
-    Camera->SetupAttachment(Arm, USpringArmComponent::SocketName);
-    Camera->SetRelativeRotation(FRotator(-20, 0, 0));
+    ViewCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("View"));
+    ViewCamera->SetupAttachment(Arm, USpringArmComponent::SocketName);
+    ViewCamera->SetRelativeRotation(FRotator(-20, 0, 0));
 }
 
 void AReedPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -74,6 +76,7 @@ void AReedPlayer::UnPossessed()
         for (AActor* Actor : Attached)
         {
             if (AReedBall* Ball = Cast<AReedBall>(Actor)) Ball->DropIfHeldBy(this);
+            if (AReedMat* Mat = Cast<AReedMat>(Actor)) Mat->DropIfHeldBy(this);
         }
     }
     Super::UnPossessed();
@@ -127,15 +130,18 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::Gamepad_RightTrigger, IE_Pressed, this, &AReedPlayer::ThrowBall);
     Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AReedPlayer::Kick);
     Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &AReedPlayer::Kick);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &AReedPlayer::ToggleMat);
     if (IsSplitScreenGuest())
     {
         Input->BindKey(EKeys::U, IE_Pressed, this, &AReedPlayer::Retrieve);
         Input->BindKey(EKeys::O, IE_Pressed, this, &AReedPlayer::ThrowBall);
         Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::Kick);
+        Input->BindKey(EKeys::H, IE_Pressed, this, &AReedPlayer::ToggleMat);
     }
     else
     {
         Input->BindKey(EKeys::E, IE_Pressed, this, &AReedPlayer::Retrieve);
+        Input->BindKey(EKeys::F, IE_Pressed, this, &AReedPlayer::ToggleMat);
         Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowBall);
         Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::Kick);
         Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::AddControllerYawInput);
@@ -151,6 +157,35 @@ void AReedPlayer::LookUp(float Value)
 void AReedPlayer::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (HasAuthority() || IsLocallyControlled())
+    {
+        if (UCharacterMovementComponent* Move = GetCharacterMovement())
+        {
+            switch (AReedClearing::SurfaceAt(GetWorld(), GetActorLocation()))
+            {
+            case EReedSurface::Clay:
+                Move->MaxWalkSpeed = 480.f;
+                Move->GroundFriction = 0.65f;
+                Move->BrakingDecelerationWalking = 160.f;
+                Move->MaxAcceleration = 480.f;
+                break;
+            case EReedSurface::Shallows:
+                Move->MaxWalkSpeed = 320.f;
+                Move->GroundFriction = 3.5f;
+                Move->BrakingDecelerationWalking = 900.f;
+                Move->MaxAcceleration = 1200.f;
+                break;
+            case EReedSurface::Grass:
+            case EReedSurface::Mat:
+            default:
+                Move->MaxWalkSpeed = 460.f;
+                Move->GroundFriction = 8.f;
+                Move->BrakingDecelerationWalking = 2048.f;
+                Move->MaxAcceleration = 2048.f;
+                break;
+            }
+        }
+    }
     APlayerController* PC = GetController<APlayerController>();
     if (!PC || !PC->IsLocalController()) return;
 
@@ -186,7 +221,19 @@ void AReedPlayer::Tick(float DeltaSeconds)
     if (PitchInput != 0.f) LookUp(PitchInput * (85.f / Scale) * DeltaSeconds);
 
 #if WITH_EDITOR
-    if (SmokeMoveTarget.IsValid())
+    if (bHasSmokeMovePoint)
+    {
+        const FVector ToTarget = SmokeMovePoint - GetActorLocation();
+        if (ToTarget.Size2D() > 65.0)
+        {
+            const FVector Dir = FVector(ToTarget.X, ToTarget.Y, 0.0).GetSafeNormal();
+            AddMovementInput(Dir, 1.f);
+            const FRotator CurrentRot = PC->GetControlRotation();
+            const float NewYaw = FMath::FixedTurn(CurrentRot.Yaw, Dir.Rotation().Yaw, 360.f * DeltaSeconds);
+            PC->SetControlRotation(FRotator(CurrentRot.Pitch, NewYaw, CurrentRot.Roll));
+        }
+    }
+    else if (SmokeMoveTarget.IsValid())
     {
         const FVector ToTarget = SmokeMoveTarget->GetActorLocation() - GetActorLocation();
         if (ToTarget.Size2D() > 135.0)
@@ -218,6 +265,7 @@ void AReedPlayer::Tick(float DeltaSeconds)
 void AReedPlayer::Retrieve() { ServerPlay(EReedIntent::Retrieve); }
 void AReedPlayer::ThrowBall() { ServerPlay(EReedIntent::Throw); }
 void AReedPlayer::Kick() { ServerPlay(EReedIntent::Kick); }
+void AReedPlayer::ToggleMat() { ServerPlay(EReedIntent::Mat); }
 
 void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
 {
@@ -228,17 +276,57 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
     TActorIterator<AReedBall> Balls(GetWorld());
     if (!Balls) return;
     AReedBall* Ball = *Balls;
+
+    AReedMat* HeldMat = nullptr;
+    for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
+    {
+        if (It->GetHolder() == this)
+        {
+            HeldMat = *It;
+            break;
+        }
+    }
+
+    if (Intent == EReedIntent::Mat)
+    {
+        bool bHandled = false;
+        if (HeldMat)
+        {
+            bHandled = HeldMat->TryPlace(this);
+        }
+        else if (Ball->GetHolder() != this)
+        {
+            AReedMat* NearestMat = nullptr;
+            double BestDist = 230.0;
+            for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
+            {
+                if (It->GetHolder()) continue;
+                const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
+                if (Dist <= BestDist)
+                {
+                    BestDist = Dist;
+                    NearestMat = *It;
+                }
+            }
+            if (NearestMat) bHandled = NearestMat->TryPickUp(this);
+        }
+        if (bHandled) NextPlayAt = Now + .25;
+        return;
+    }
+
     const TCHAR* Action = nullptr;
     switch (Intent)
     {
     case EReedIntent::Retrieve:
-        if (Ball->TryRetrieve(this)) Action = TEXT("retrieve");
+        if (!HeldMat && Ball->TryRetrieve(this)) Action = TEXT("retrieve");
         break;
     case EReedIntent::Throw:
         if (Ball->TryThrow(this)) Action = TEXT("throw");
         break;
     case EReedIntent::Kick:
         if (Ball->TryKick(this)) Action = TEXT("kick");
+        break;
+    default:
         break;
     }
     if (Action)
@@ -277,6 +365,232 @@ void AReedPlayer::SmokeStep()
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
+    }
+
+    if (Scenario == TEXT("surfaces"))
+    {
+        AReedMat* HeldMat = nullptr;
+        for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
+        {
+            if (It->GetHolder() == this)
+            {
+                HeldMat = *It;
+                break;
+            }
+        }
+        switch (SmokePhase)
+        {
+        case ESmokePhase::WaitPlayers:
+            SmokePhase = ESmokePhase::SurfaceWalkClay;
+            PhaseTicks = 0;
+            break;
+        case ESmokePhase::SurfaceWalkClay:
+            bHasSmokeMovePoint = true;
+            SmokeMovePoint = FVector(1080.0, 0.0, 0.0);
+            if (AReedClearing::SurfaceAt(GetWorld(), GetActorLocation()) == EReedSurface::Clay &&
+                GetCharacterMovement()->GroundFriction < 1.0f)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest surface=clay"));
+                SmokePhase = ESmokePhase::SurfacePickupMat;
+                PhaseTicks = 0;
+            }
+            break;
+        case ESmokePhase::SurfacePickupMat:
+            if (HeldMat)
+            {
+                bHasSmokeMovePoint = false;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest mat-held"));
+                SmokePhase = ESmokePhase::SurfaceCarryMatToClay;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                AReedMat* NearestMat = nullptr;
+                double BestDist = TNumericLimits<double>::Max();
+                for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
+                {
+                    if (It->GetHolder()) continue;
+                    const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
+                    if (Dist < BestDist)
+                    {
+                        BestDist = Dist;
+                        NearestMat = *It;
+                    }
+                }
+                if (NearestMat)
+                {
+                    bHasSmokeMovePoint = true;
+                    SmokeMovePoint = NearestMat->GetActorLocation();
+                    if (BestDist <= 200.0 && (PhaseTicks++ % 3 == 0))
+                    {
+                        ToggleMat();
+                    }
+                }
+            }
+            break;
+        case ESmokePhase::SurfaceCarryMatToClay:
+            if (!HeldMat)
+            {
+                bHasSmokeMovePoint = false;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest mat-placed"));
+                SmokePhase = ESmokePhase::SurfaceWalkOntoMat;
+                PhaseTicks = 0;
+            }
+            else if (PhaseTicks > 0 || FVector::Dist2D(GetActorLocation(), FVector(1020.0, 0.0, 0.0)) <= 80.0)
+            {
+                bHasSmokeMovePoint = false;
+                PC->SetControlRotation(FRotator(0.f, 0.f, 0.f));
+                if (PhaseTicks >= 2 && (PhaseTicks - 2) % 3 == 0)
+                {
+                    PlacedMat = HeldMat;
+                    ToggleMat();
+                }
+                ++PhaseTicks;
+            }
+            else
+            {
+                bHasSmokeMovePoint = true;
+                SmokeMovePoint = FVector(1020.0, 0.0, 0.0);
+            }
+            break;
+        case ESmokePhase::SurfaceWalkOntoMat:
+            if (!PlacedMat.IsValid()) break;
+            bHasSmokeMovePoint = true;
+            SmokeMovePoint = PlacedMat->GetActorLocation();
+            if (AReedClearing::SurfaceAt(GetWorld(), GetActorLocation()) == EReedSurface::Mat &&
+                GetCharacterMovement()->GroundFriction >= 7.5f)
+            {
+                bHasSmokeMovePoint = false;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest surface=mat"));
+                SmokePhase = ESmokePhase::SurfaceFetchBallForMat;
+                PhaseTicks = 0;
+            }
+            break;
+        case ESmokePhase::SurfaceFetchBallForMat:
+            if (Current == Slot)
+            {
+                bHasSmokeMovePoint = false;
+                SmokePhase = ESmokePhase::SurfaceAimThrowToMat;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                bHasSmokeMovePoint = true;
+                SmokeMovePoint = Ball->GetActorLocation();
+                if (Current == 0 && FVector::Dist(GetActorLocation(), Ball->GetActorLocation()) <= 185.0 &&
+                    (PhaseTicks % 3 == 0))
+                {
+                    Retrieve();
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::SurfaceAimThrowToMat:
+            if (!PlacedMat.IsValid()) break;
+            if (Current == 0)
+            {
+                bHasSmokeMovePoint = false;
+                SmokePhase = ESmokePhase::SurfaceWatchMatCatch;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                const FVector PlacedMatLoc = PlacedMat->GetActorLocation();
+                const FVector ThrowFrom(PlacedMatLoc.X - 520.0, PlacedMatLoc.Y, 0.0);
+                if (PhaseTicks > 0 || FVector::Dist2D(GetActorLocation(), ThrowFrom) <= 80.0)
+                {
+                    bHasSmokeMovePoint = false;
+                    const FVector Delta = PlacedMatLoc - GetActorLocation();
+                    PC->SetControlRotation(FRotator(-15.f, Delta.Rotation().Yaw, 0.f));
+                    if (PhaseTicks >= 6 && (PhaseTicks - 6) % 3 == 0)
+                    {
+                        ThrowBall();
+                    }
+                    ++PhaseTicks;
+                }
+                else
+                {
+                    bHasSmokeMovePoint = true;
+                    SmokeMovePoint = ThrowFrom;
+                }
+            }
+            break;
+        case ESmokePhase::SurfaceWatchMatCatch:
+            bHasSmokeMovePoint = false;
+            if (Current == 0 && Ball->CurrentSurface == EReedSurface::Mat)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest mat-caught-ball"));
+                SmokePhase = ESmokePhase::SurfaceFetchBallForShallows;
+                PhaseTicks = 0;
+            }
+            break;
+        case ESmokePhase::SurfaceFetchBallForShallows:
+            if (Current == Slot)
+            {
+                bHasSmokeMovePoint = false;
+                SmokePhase = ESmokePhase::SurfaceCarryBallToShallows;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                bHasSmokeMovePoint = true;
+                SmokeMovePoint = Ball->GetActorLocation();
+                if (Current == 0 && FVector::Dist(GetActorLocation(), Ball->GetActorLocation()) <= 185.0 &&
+                    (PhaseTicks % 3 == 0))
+                {
+                    Retrieve();
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::SurfaceCarryBallToShallows:
+            if (Current == 0)
+            {
+                bHasSmokeMovePoint = false;
+                bSawShallows = false;
+                ShallowsStartY = 0.0;
+                SmokePhase = ESmokePhase::SurfaceWatchShallowsDrift;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                const FVector ThrowFrom(1080.0, 240.0, 0.0);
+                if (PhaseTicks > 0 || FVector::Dist2D(GetActorLocation(), ThrowFrom) <= 80.0)
+                {
+                    bHasSmokeMovePoint = false;
+                    PC->SetControlRotation(FRotator(-15.f, 0.f, 0.f));
+                    if (PhaseTicks >= 6 && (PhaseTicks - 6) % 3 == 0)
+                    {
+                        ThrowBall();
+                    }
+                    ++PhaseTicks;
+                }
+                else
+                {
+                    bHasSmokeMovePoint = true;
+                    SmokeMovePoint = ThrowFrom;
+                }
+            }
+            break;
+        case ESmokePhase::SurfaceWatchShallowsDrift:
+            bHasSmokeMovePoint = false;
+            if (!bSawShallows && Current == 0 && Ball->CurrentSurface == EReedSurface::Shallows)
+            {
+                ShallowsStartY = Ball->GetActorLocation().Y;
+                bSawShallows = true;
+            }
+            else if (bSawShallows && Ball->GetActorLocation().Y - ShallowsStartY >= 40.0)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest shallows-drift"));
+                SmokePhase = ESmokePhase::Done;
+            }
+            break;
+        default:
+            bHasSmokeMovePoint = false;
+            SmokeMoveTarget.Reset();
+            break;
+        }
+        return;
     }
 
     const bool bContest = Scenario == TEXT("contest");
