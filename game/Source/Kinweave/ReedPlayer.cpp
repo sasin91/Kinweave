@@ -3,6 +3,8 @@
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -10,6 +12,9 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "ReedBall.h"
 #include "ReedCreature.h"
@@ -78,7 +83,7 @@ void AReedPlayer::BeginPlay()
 {
     Super::BeginPlay();
 #if WITH_EDITOR
-    if (GetNetMode() == NM_Client && FParse::Value(FCommandLine::Get(), TEXT("ReedTest="), Scenario))
+    if (GetNetMode() != NM_DedicatedServer && FParse::Value(FCommandLine::Get(), TEXT("ReedTest="), Scenario))
     {
         FTimerHandle Timer;
         GetWorldTimerManager().SetTimer(Timer, this, &AReedPlayer::SmokeStep, .1f, true);
@@ -106,14 +111,36 @@ void AReedPlayer::BeginPlay()
     }
 }
 
+bool AReedPlayer::IsSplitScreenGuest() const
+{
+    const APlayerController* PC = GetController<APlayerController>();
+    const ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
+    const UGameInstance* GI = GetGameInstance();
+    return LP && GI && GI->GetNumLocalPlayers() > 1 && GI->GetLocalPlayerByIndex(1) == LP;
+}
+
 void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 {
     Super::SetupPlayerInputComponent(Input);
-    Input->BindKey(EKeys::E, IE_Pressed, this, &AReedPlayer::Retrieve);
-    Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowBall);
-    Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::Kick);
-    Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::AddControllerYawInput);
-    Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed, this, &AReedPlayer::Retrieve);
+    Input->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &AReedPlayer::ThrowBall);
+    Input->BindKey(EKeys::Gamepad_RightTrigger, IE_Pressed, this, &AReedPlayer::ThrowBall);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AReedPlayer::Kick);
+    Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &AReedPlayer::Kick);
+    if (IsSplitScreenGuest())
+    {
+        Input->BindKey(EKeys::U, IE_Pressed, this, &AReedPlayer::Retrieve);
+        Input->BindKey(EKeys::O, IE_Pressed, this, &AReedPlayer::ThrowBall);
+        Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::Kick);
+    }
+    else
+    {
+        Input->BindKey(EKeys::E, IE_Pressed, this, &AReedPlayer::Retrieve);
+        Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowBall);
+        Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::Kick);
+        Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::AddControllerYawInput);
+        Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
+    }
 }
 
 void AReedPlayer::LookUp(float Value)
@@ -124,10 +151,68 @@ void AReedPlayer::LookUp(float Value)
 void AReedPlayer::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    const APlayerController* PC = GetController<APlayerController>();
+    APlayerController* PC = GetController<APlayerController>();
     if (!PC || !PC->IsLocalController()) return;
-    AddMovementInput(GetActorForwardVector(), PC->IsInputKeyDown(EKeys::W) - PC->IsInputKeyDown(EKeys::S));
-    AddMovementInput(GetActorRightVector(), PC->IsInputKeyDown(EKeys::D) - PC->IsInputKeyDown(EKeys::A));
+
+    auto ApplyDeadzone = [](float Value)
+    {
+        constexpr float Deadzone = 0.15f;
+        return FMath::Abs(Value) < Deadzone ? 0.f : Value;
+    };
+
+    const bool bGuest = IsSplitScreenGuest();
+    float Forward = bGuest
+        ? (PC->IsInputKeyDown(EKeys::I) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::K) ? 1.f : 0.f)
+        : (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 1.f : 0.f);
+    float Right = bGuest
+        ? (PC->IsInputKeyDown(EKeys::L) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::J) ? 1.f : 0.f)
+        : (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
+    Forward = FMath::Clamp(Forward + ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY)), -1.f, 1.f);
+    Right = FMath::Clamp(Right + ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX)), -1.f, 1.f);
+    if (Forward != 0.f) AddMovementInput(GetActorForwardVector(), Forward);
+    if (Right != 0.f) AddMovementInput(GetActorRightVector(), Right);
+
+    float YawInput = ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX));
+    float PitchInput = ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY));
+    if (bGuest)
+    {
+        YawInput += (PC->IsInputKeyDown(EKeys::Right) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Left) ? 1.f : 0.f);
+        PitchInput += (PC->IsInputKeyDown(EKeys::Up) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Down) ? 1.f : 0.f);
+    }
+    YawInput = FMath::Clamp(YawInput, -1.f, 1.f);
+    PitchInput = FMath::Clamp(PitchInput, -1.f, 1.f);
+    const float Scale = GetDefault<UInputSettings>()->bEnableLegacyInputScales ? 2.5f : 1.0f;
+    if (YawInput != 0.f) AddControllerYawInput(YawInput * (130.f / Scale) * DeltaSeconds);
+    if (PitchInput != 0.f) LookUp(PitchInput * (85.f / Scale) * DeltaSeconds);
+
+#if WITH_EDITOR
+    if (SmokeMoveTarget.IsValid())
+    {
+        const FVector ToTarget = SmokeMoveTarget->GetActorLocation() - GetActorLocation();
+        if (ToTarget.Size2D() > 135.0)
+        {
+            FVector Dir = FVector(ToTarget.X, ToTarget.Y, 0.0).GetSafeNormal();
+            // Sidestep a partner standing directly on the line to the ball.
+            for (TActorIterator<AReedPlayer> It(GetWorld()); It; ++It)
+            {
+                if (*It == this) continue;
+                const FVector ToPartner = It->GetActorLocation() - GetActorLocation();
+                const FVector ToPartner2D(ToPartner.X, ToPartner.Y, 0.0);
+                const double PartnerDist = ToPartner2D.Size();
+                if (PartnerDist > 1.0 && PartnerDist < 150.0 &&
+                    FVector::DotProduct(ToPartner2D / PartnerDist, Dir) > 0.6)
+                {
+                    Dir = (Dir + FVector(-Dir.Y, Dir.X, 0.0)).GetSafeNormal();
+                    break;
+                }
+            }
+            AddMovementInput(Dir, 1.f);
+            const FRotator CurrentRot = PC->GetControlRotation();
+            const float NewYaw = FMath::FixedTurn(CurrentRot.Yaw, Dir.Rotation().Yaw, 360.f * DeltaSeconds);
+            PC->SetControlRotation(FRotator(CurrentRot.Pitch, NewYaw, CurrentRot.Roll));
+        }
+    }
+#endif
 }
 
 void AReedPlayer::Retrieve() { ServerPlay(EReedIntent::Retrieve); }
@@ -164,10 +249,11 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
 }
 
 #if WITH_EDITOR
-// Only the opt-in network smoke client drives these same public input actions.
+// Only the opt-in network/split-screen smoke runner drives these same public input actions.
 void AReedPlayer::SmokeStep()
 {
-    if (!IsLocallyControlled() || Slot == 0) return;
+    APlayerController* PC = GetController<APlayerController>();
+    if (!PC || !IsLocallyControlled() || Slot == 0) return;
     TActorIterator<AReedBall> Balls(GetWorld());
     if (!Balls) return;
     AReedBall* Ball = *Balls;
@@ -176,6 +262,7 @@ void AReedPlayer::SmokeStep()
     if (Current != LastHolder)
     {
         UE_LOG(LogTemp, Display, TEXT("ReedTest holder=%d"), Current);
+        UE_LOG(LogTemp, Display, TEXT("ReedTest p%d holder=%d"), Slot, Current);
         LastHolder = Current;
     }
     if (!bSawFlight && !Current && Ball->GetActorLocation().Size2D() > 320.)
@@ -189,6 +276,192 @@ void AReedPlayer::SmokeStep()
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
     }
+
+    const bool bContest = Scenario == TEXT("contest");
+    const bool bSplit = Scenario == TEXT("split");
+    if (bContest || bSplit)
+    {
+        int32 Players = 0;
+        AReedPlayer* Partner = nullptr;
+        for (TActorIterator<AReedPlayer> It(GetWorld()); It; ++It)
+        {
+            ++Players;
+            if (*It != this) Partner = *It;
+        }
+        const int32 PartnerSlot = Slot == 1 ? 2 : 1;
+        auto AimAtPartner = [&]()
+        {
+            if (Partner)
+            {
+                const FVector Delta = Partner->GetActorLocation() - GetActorLocation();
+                PC->SetControlRotation(FRotator(-15.f, Delta.Rotation().Yaw, 0.f));
+            }
+        };
+
+        switch (SmokePhase)
+        {
+        case ESmokePhase::WaitPlayers:
+            if (Players >= 2)
+            {
+                SmokePhase = ESmokePhase::Contest;
+                PhaseTicks = 0;
+            }
+            break;
+        case ESmokePhase::Contest:
+            ++PhaseTicks;
+            if (Current != 0)
+            {
+                PhaseTicks = 0;
+                SmokePhase = Current == Slot ? ESmokePhase::HoldToThrowFirst : ESmokePhase::WaitFirstPass;
+            }
+            else if (PhaseTicks >= 6 && (PhaseTicks - 6) % 3 == 0)
+            {
+                Retrieve();
+            }
+            break;
+        case ESmokePhase::HoldToThrowFirst:
+            ++PhaseTicks;
+            if (Current == 0)
+            {
+                SmokePhase = ESmokePhase::WaitPartnerReturn;
+                PhaseTicks = 0;
+                bSawPartnerHold = false;
+            }
+            else if (Current != Slot)
+            {
+                SmokePhase = ESmokePhase::WaitFirstPass;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                AimAtPartner();
+                if (PhaseTicks >= 6 && (PhaseTicks - 6) % 3 == 0) ThrowBall();
+            }
+            break;
+        case ESmokePhase::WaitFirstPass:
+            if (Current == 0)
+            {
+                SmokePhase = ESmokePhase::ChaseAndReturn;
+                PhaseTicks = 0;
+            }
+            break;
+        case ESmokePhase::ChaseAndReturn:
+            ++PhaseTicks;
+            if (Current == Slot)
+            {
+                SmokeMoveTarget.Reset();
+                SmokePhase = ESmokePhase::HoldToThrowReturn;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                SmokeMoveTarget = Ball;
+                if (Current == 0 && PhaseTicks >= 4 &&
+                    FVector::Dist(GetActorLocation(), Ball->GetActorLocation()) <= 185.0 &&
+                    (PhaseTicks % 3 == 0))
+                {
+                    Retrieve();
+                }
+            }
+            break;
+        case ESmokePhase::HoldToThrowReturn:
+            ++PhaseTicks;
+            if (Current == 0)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest p%d pass-complete"), Slot);
+                PhaseTicks = 0;
+                bGrabbedForDrop = false;
+                if (bSplit)
+                {
+                    SmokePhase = Slot == 2 ? ESmokePhase::SplitGuestGrabForDrop : ESmokePhase::SplitWaitGuestDrop;
+                }
+                else
+                {
+                    SmokePhase = ESmokePhase::Done;
+                }
+            }
+            else if (Current == Slot)
+            {
+                AimAtPartner();
+                if (PhaseTicks >= 6 && (PhaseTicks - 6) % 3 == 0) ThrowBall();
+            }
+            break;
+        case ESmokePhase::WaitPartnerReturn:
+            if (Current == PartnerSlot)
+            {
+                bSawPartnerHold = true;
+            }
+            else if (bSawPartnerHold && Current == 0)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest p%d pass-complete"), Slot);
+                PhaseTicks = 0;
+                bGrabbedForDrop = false;
+                if (bSplit)
+                {
+                    SmokePhase = Slot == 2 ? ESmokePhase::SplitGuestGrabForDrop : ESmokePhase::SplitWaitGuestDrop;
+                }
+                else
+                {
+                    SmokePhase = ESmokePhase::Done;
+                }
+            }
+            break;
+        case ESmokePhase::SplitGuestGrabForDrop:
+            ++PhaseTicks;
+            if (Current == Slot)
+            {
+                SmokeMoveTarget.Reset();
+                if (!bGrabbedForDrop)
+                {
+                    bGrabbedForDrop = true;
+                    PhaseTicks = 0;
+                }
+                else if (PhaseTicks >= 5)
+                {
+                    UE_LOG(LogTemp, Display, TEXT("ReedTest split-guest-removed"));
+                    UGameplayStatics::RemovePlayer(PC, true);
+                    return;
+                }
+            }
+            else
+            {
+                SmokeMoveTarget = Ball;
+                if (Current == 0 && PhaseTicks >= 5 &&
+                    FVector::Dist(GetActorLocation(), Ball->GetActorLocation()) <= 185.0 &&
+                    (PhaseTicks % 3 == 0))
+                {
+                    Retrieve();
+                }
+            }
+            break;
+        case ESmokePhase::SplitWaitGuestDrop:
+            ++PhaseTicks;
+            if (UGameInstance* GI = GetGameInstance(); GI && GI->GetNumLocalPlayers() < 2)
+            {
+                if (Current == Slot)
+                {
+                    SmokeMoveTarget.Reset();
+                    UE_LOG(LogTemp, Display, TEXT("ReedTest p1 recovered-after-drop"));
+                    SmokePhase = ESmokePhase::Done;
+                }
+                else if (Current == 0)
+                {
+                    SmokeMoveTarget = Ball;
+                    if (FVector::Dist(GetActorLocation(), Ball->GetActorLocation()) <= 185.0 &&
+                        (PhaseTicks % 3 == 0))
+                    {
+                        Retrieve();
+                    }
+                }
+            }
+            break;
+        case ESmokePhase::Done:
+            SmokeMoveTarget.Reset();
+            break;
+        }
+        return;
+    }
+
     if (Scenario == TEXT("throw"))
     {
         int32 Players = 0;
@@ -197,7 +470,7 @@ void AReedPlayer::SmokeStep()
     }
     if (++Samples == 8)
     {
-        if (Scenario == TEXT("capture")) GetController<APlayerController>()->ConsoleCommand(TEXT("HighResShot 1"));
+        if (Scenario == TEXT("capture")) PC->ConsoleCommand(TEXT("HighResShot 1"));
         if (Scenario == TEXT("kick")) Kick();
         if (Scenario == TEXT("hold") || Scenario == TEXT("throw")) Retrieve();
     }

@@ -1,0 +1,54 @@
+# Reedwake playtest
+
+**Facilitator copy.** Watch for a player who changes a pass because of a creature. Write down what happened just before and after. Keep the design notes, logs and bond counts out of view.
+
+## Set up
+
+Build using the [Linux instructions](unreal.md). From the repository root, start a separate world for each session in a fresh terminal. Keep the printed path for a return visit.
+
+```sh
+export KINWEAVE_DATA="$(mktemp -d)"
+echo "$KINWEAVE_DATA"
+tools/reedwake world
+```
+
+- **One person.** Start `tools/reedwake host` in another terminal for Pip. To observe Moss, start `tools/reedwake join` once the host loads and give the player the second window. Leave the other window idle. Use a fresh world for each first encounter.
+- **Two people.** Start `tools/reedwake local` in another terminal for simultaneous 1600x800 split-screen (Player 1/Pip left, Player 2/Moss right). Add `--horizontal` for top/bottom split, or `--gamepad-p2` so Player 1 keeps keyboard and mouse while Player 2 uses Gamepad 0. Without `--gamepad-p2`, Gamepad 0 goes to Player 1 and Gamepad 1 to Player 2; shared keyboard controls for Player 2 are always active. Check that both players can move at once before starting.
+
+Before handing over controls, run `node tools/play.mjs` without arguments in another terminal to confirm revision 0. Look for `Reedwake ready at revision 0` in the host log under `game/Saved/Logs/`. Close game windows and stop the world with Ctrl+C between sessions.
+
+For a return visit, run `KINWEAVE_DATA="/path/printed/earlier" tools/reedwake world` while the temporary directory still exists. Keep the same seating order and check the previous memories have returned.
+
+## Give players only this
+
+> Spend a few minutes here however you like. You can stop whenever you want.
+>
+> **Player 1 (left, Pip):** Move with WASD. Look with the mouse. E picks up the ball. Left-click throws it. Right-click kicks a loose ball.
+>
+> **Player 2 (right, Moss):** Move with I/J/K/L. Look with the arrow keys. U picks up the ball. O throws it. P kicks a loose ball.
+>
+> **Gamepad (if used):** Left stick moves. Right stick looks. A/Cross picks up the ball. RB/RT throws it. B/Circle/LB kicks a loose ball.
+
+Let players talk. If someone gets stuck, give just enough help to continue and record the prompt. (With `local --gamepad-p2`, Player 1 keeps keyboard and mouse and Player 2 uses Gamepad 0.)
+
+## Watch before asking
+
+1. Can they tell when the ball is in hand? Note early throws, missed pickups and how they recover. In a pair, who initiates a return pass?
+2. Did Moss's partner kick before the first inspection? An immediate pickup can skip the contrast. Mark it **unseen** if they never had the opportunity to see Moss hang back.
+3. Write down the first time someone adjusts aim, timing or position for a creature. What happened next? Record a made-up rule, a quiet moment or a decision to stop just as readily.
+4. Check memories privately with `node tools/play.mjs`. If both creatures reach two memories, note what players freely do afterwards. Leave this unanswered if the session ends earlier. Never ask them to finish the set.
+
+Ask each player separately **“What did you think would happen on that last pass?”** and **“What would you try if you came back?”** Let them name what mattered.
+
+If the contrast was unseen, optionally run a separate directed check in a fresh world. Have the second player kick first. Restart just the Unreal windows to reset the ball. Have the same player retrieve at spawn, then throw once the inspection is saved. Keep prompted results separate from discoveries. A skipped save makes the learning check inconclusive.
+
+## Session note
+
+| Field | Notes |
+| --- | --- |
+| Build, setup, seats, fresh or returning | |
+| Observed action → creature response → next player choice | |
+| Player’s words | |
+| Handling trouble, help given, skipped saves, unseen moments | |
+| What kept them playing or made them stop | |
+| One change to try, or reason to keep the current version | |

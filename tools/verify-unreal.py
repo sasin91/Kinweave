@@ -1,10 +1,12 @@
-"""Loopback smoke test using an uncooked Unreal server, two clients and a disposable Rust world."""
+"""Loopback verification suites using uncooked Unreal processes and disposable Rust worlds."""
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -13,15 +15,89 @@ editor = Path(os.environ.get("UE_ROOT", "/opt/unreal-engine")) / "Engine/Binarie
 project = root / "game/Kinweave.uproject"
 logs = root / "game/Saved/ReedTest"
 logs.mkdir(parents=True, exist_ok=True)
-children = []
+LAG_EXEC_CMDS = ("NetEmulation.PktLag 120", "NetEmulation.PktLagVariance 30")
 
 
-def launch(name, command, **options):
-    log = logs / f"{name}.log"
-    with log.open("wb") as out:
-        process = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, **options)
-    children.append(process)
-    return process, log
+class Session:
+    """Tracks child processes for one suite and always stops them on exit."""
+
+    def __init__(self, world):
+        self.world = world
+        self.children = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        for process in reversed(self.children):
+            stop(process)
+        self.children.clear()
+
+    def launch(self, name, command, **options):
+        log = logs / f"{name}.log"
+        with log.open("wb") as out:
+            process = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, **options)
+        self.children.append(process)
+        return process, log
+
+    def backend(self, port=0, name=None):
+        log_name = name or f"rust-{port}"
+        child = self.launch(
+            log_name,
+            [root / "web/target/debug/clearing"],
+            cwd=self.world,
+            env={**os.environ, "KINWEAVE_PORT": str(port), "KINWEAVE_DATA": str(self.world)},
+        )
+        wait_for(child, "listening ")
+        return child
+
+    def unreal(self, name, *args, exec_cmds=()):
+        cmds = ["t.MaxFPS 60", *exec_cmds]
+        return self.launch(
+            name,
+            [
+                editor,
+                project,
+                *args,
+                "-nullrhi",
+                "-nosound",
+                "-unattended",
+                "-nosplash",
+                "-NoShaderCompile",
+                "-NoP4",
+                "-stdout",
+                "-FullStdOutLogOutput",
+                "-NoLiveCoding",
+                "-MULTIHOME=127.0.0.1",
+                f"-ExecCmds={', '.join(cmds)}",
+                f"-abslog={logs}/{name}-engine.log",
+            ],
+        )
+
+    def server(self, revision, rust_port, name=None, exec_cmds=(), timeout=90):
+        port = free_udp_port()
+        log_name = name or f"server-{revision}"
+        host = self.unreal(
+            log_name,
+            "/Engine/Maps/Entry",
+            "-server",
+            f"-port={port}",
+            f"-KinweavePort={rust_port}",
+            exec_cmds=exec_cmds,
+        )
+        wait_for(host, f"Reedwake ready at revision {revision}", timeout=timeout)
+        return host, f"127.0.0.1:{port}"
+
+    def client(self, address, name, action, exec_cmds=(), timeout=40):
+        peer = self.unreal(name, address, "-game", f"-ReedTest={action}", exec_cmds=exec_cmds)
+        wait_for(peer, "ReedTest holder=0", timeout=timeout)
+        return peer
+
+
+def free_udp_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
 
 def stop(process):
@@ -42,89 +118,265 @@ def wait_for(child, message, timeout=40):
         if message in log.read_text(errors="replace"):
             print(log.stem, message, flush=True)
             return
-        time.sleep(.15)
-    raise RuntimeError(f"Missing {message} in {log}, exit code {process.poll()}")
+        time.sleep(0.15)
+    raise RuntimeError(f"Missing {message!r} in {log}, exit code {process.poll()}")
 
 
-def unreal(name, *args):
-    return launch(name, [editor, project, *args, "-nullrhi", "-nosound", "-unattended", "-nosplash",
-                         "-NoShaderCompile", "-NoP4", "-stdout", "-FullStdOutLogOutput", "-NoLiveCoding",
-                         "-MULTIHOME=127.0.0.1", "-ExecCmds=t.MaxFPS 60", f"-abslog={logs}/{name}-engine.log"])
+def wait_for_regex(child, pattern, timeout=40):
+    compiled = re.compile(pattern)
+    process, log = child
+    deadline = time.monotonic() + timeout
+    while process.poll() is None and time.monotonic() < deadline:
+        match = compiled.search(log.read_text(errors="replace"))
+        if match:
+            print(log.stem, match.group(0), flush=True)
+            return match
+        time.sleep(0.15)
+    raise RuntimeError(f"Missing pattern {pattern!r} in {log}, exit code {process.poll()}")
 
 
-def server(revision):
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    host = unreal(f"server-{revision}", "/Engine/Maps/Entry", "-server", f"-port={port}", f"-KinweavePort={rust_port}")
-    wait_for(host, f"Reedwake ready at revision {revision}", 90)
-    return host, f"127.0.0.1:{port}"
+def wait_for_count(child, message, expected, timeout=40):
+    process, log = child
+    deadline = time.monotonic() + timeout
+    count = 0
+    while process.poll() is None and time.monotonic() < deadline:
+        count = log.read_text(errors="replace").count(message)
+        if count >= expected:
+            assert count == expected, f"Expected {expected} occurrences of {message!r} in {log}, got {count}"
+            print(log.stem, f"{message} (x{count})", flush=True)
+            return
+        time.sleep(0.15)
+    raise RuntimeError(
+        f"Expected {expected} occurrences of {message!r} in {log}, saw {count}, exit code {process.poll()}"
+    )
 
 
-def client(name, action):
-    peer = unreal(name, address, "-game", f"-ReedTest={action}")
-    wait_for(peer, "ReedTest holder=0")
-    return peer
+def assert_no_skipped_saves(log_path):
+    text = log_path.read_text(errors="replace")
+    assert "Skipped unsaved observation" not in text, f"Unexpected skipped save in {log_path}"
 
 
-def backend(port):
-    child = launch(f"rust-{port}", [root / "web/target/debug/clearing"], cwd=world,
-                   env={**os.environ, "KINWEAVE_PORT": str(port), "KINWEAVE_DATA": str(world)})
-    wait_for(child, "listening ")
-    return child
+def read_rust_port(rust_child):
+    return rust_child[1].read_text().splitlines()[0].split(":")[-1]
 
 
-def committed(revision, bonds):
+def read_save(world):
     file = world / "reedwake-v1.json"
-    deadline = time.monotonic() + 8
+    if not file.exists():
+        return None
+    return json.loads(file.read_text())
+
+
+def committed(world, revision, bonds, timeout=8):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if file.exists():
-            save = json.loads(file.read_text())
-            if save["revision"] == revision and [c["bond"] for c in save["state"]["creatures"]] == bonds:
-                print("Committed", revision, "bonds", bonds, flush=True)
-                return
-        time.sleep(.1)
-    raise RuntimeError(f"Expected revision {revision} with bonds {bonds}")
+        save = read_save(world)
+        if (
+            save is not None
+            and save["revision"] == revision
+            and [c["bond"] for c in save["state"]["creatures"]] == bonds
+        ):
+            print("Committed", revision, "bonds", bonds, flush=True)
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f"Expected revision {revision} with bonds {bonds} in {world / 'reedwake-v1.json'}")
 
 
-with tempfile.TemporaryDirectory() as directory:
-    world = Path(directory)
-    try:
-        rust = backend(0)
-        rust_port = rust[1].read_text().splitlines()[0].split(":")[-1]
-        host, address = server(0)
-        first = client("first", "watch")
-        second = client("second", "hold")
-        for peer in (first, second):
-            wait_for(peer, "ReedTest holder=2")
-            wait_for(peer, "ReedTest p2 inspect")
-        committed(1, [0, 1])
-        stop(rust[0])
-        rust = backend(rust_port)
-        wait_for(host, "Reedwake ready at revision 1")
-        # A Rust restart must leave the Unreal server's possession intact.
-        assert first[1].read_text(errors="replace").count("ReedTest holder=0") == 1
-        stop(second[0])
-        wait_for(host, "UNetDriver::RemoveClientConnection")
-        second = client("rejoin", "kick")
-        assert first[1].read_text(errors="replace").count("ReedTest holder=0") == 2
-        for peer in (first, second):
-            wait_for(peer, "ReedTest p2 chase")
-            wait_for(peer, "ReedTest ball moved")
-        committed(2, [0, 2])
-        for peer in (first, second, host):
-            stop(peer[0])
+def wait_for_revision(world, min_revision, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        save = read_save(world)
+        if save is not None and save["revision"] >= min_revision:
+            print("Committed revision", save["revision"], f"(>= {min_revision})", flush=True)
+            return save
+        time.sleep(0.1)
+    save = read_save(world)
+    actual = None if save is None else save["revision"]
+    raise RuntimeError(f"Expected revision >= {min_revision} in {world / 'reedwake-v1.json'}, got {actual}")
 
-        host, address = server(2)
-        first = client("thrower", "throw")
-        second = client("catcher", "watch")
-        for peer in (first, second):
-            wait_for(peer, "ReedTest holder=1")
-            wait_for(peer, "ReedTest p1 nudge")
-            wait_for(peer, "ReedTest p1 chase")
-            wait_for(peer, "ReedTest ball moved")
-        committed(4, [2, 2])
-        print("Reedwake network smoke test passed")
-    finally:
-        for process in reversed(children):
-            stop(process)
+
+def test_persistence():
+    """Suite 1: persistence across Rust restart, disconnect release and Unreal restart."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0)
+            rust_port = read_rust_port(rust)
+            host, address = session.server(0, rust_port)
+            first = session.client(address, "first", "watch")
+            second = session.client(address, "second", "hold")
+            for peer in (first, second):
+                wait_for(peer, "ReedTest holder=2")
+                wait_for(peer, "ReedTest p2 inspect")
+            committed(world, 1, [0, 1])
+
+            stop(rust[0])
+            rust = session.backend(rust_port)
+            wait_for(host, "Reedwake ready at revision 1")
+            # A Rust restart must leave the Unreal server's possession intact.
+            assert first[1].read_text(errors="replace").count("ReedTest holder=0") == 1
+            stop(second[0])
+            wait_for(host, "UNetDriver::RemoveClientConnection")
+            second = session.client(address, "rejoin", "kick")
+            assert first[1].read_text(errors="replace").count("ReedTest holder=0") == 2
+            for peer in (first, second):
+                wait_for(peer, "ReedTest p2 chase")
+                wait_for(peer, "ReedTest ball moved")
+            committed(world, 2, [0, 2])
+            assert_no_skipped_saves(host[1])
+            for peer in (first, second, host):
+                stop(peer[0])
+
+            host, address = session.server(2, rust_port)
+            first = session.client(address, "thrower", "throw")
+            second = session.client(address, "catcher", "watch")
+            for peer in (first, second):
+                wait_for(peer, "ReedTest holder=1")
+                wait_for(peer, "ReedTest p1 nudge")
+                wait_for(peer, "ReedTest p1 chase")
+                wait_for(peer, "ReedTest ball moved")
+            committed(world, 4, [2, 2])
+            assert_no_skipped_saves(host[1])
+            print("Reedwake network smoke test passed", flush=True)
+
+
+def test_split_screen():
+    """Suite 2: single-process local split-screen contest, bidirectional pass and guest removal."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="split-rust-0")
+            rust_port = read_rust_port(rust)
+            split = session.unreal(
+                "split",
+                "/Engine/Maps/Entry",
+                "-game",
+                "-KinweaveSplitScreen",
+                f"-KinweavePort={rust_port}",
+                "-ReedTest=split",
+            )
+            for message in (
+                "Reedwake ready at revision 0",
+                "Joined p1",
+                "Joined p2",
+                "ReedTest p1 pass-complete",
+                "ReedTest p2 pass-complete",
+                "ReedTest split-guest-removed",
+                "ReedTest p1 recovered-after-drop",
+            ):
+                wait_for(split, message, timeout=90)
+
+            text = split[1].read_text(errors="replace")
+            p1_match = re.search(r"ReedTest p1 holder=([12])", text)
+            p2_match = re.search(r"ReedTest p2 holder=([12])", text)
+            assert p1_match and p2_match, f"Missing initial holder log lines in {split[1]}"
+            w1, w2 = p1_match.group(1), p2_match.group(1)
+            assert w1 == w2 and w1 in {"1", "2"}, (
+                f"Split-screen players disagreed on initial contest winner: p1={w1}, p2={w2}"
+            )
+            print(f"Split-screen initial contest winner agreed: {w1}", flush=True)
+
+            assert_no_skipped_saves(split[1])
+            save = wait_for_revision(world, 3, timeout=10)
+            assert save["revision"] >= 3
+            print("Reedwake split-screen smoke test passed", flush=True)
+
+
+def test_latency_contest():
+    """Suite 3: contested pickup, bidirectional pass and guest disconnect under packet lag."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="lag-rust-0")
+            rust_port = read_rust_port(rust)
+
+            # Phase A: contested pickup and bidirectional pass under lag.
+            host_a, address = session.server(
+                0,
+                rust_port,
+                name="lag-server-0",
+                exec_cmds=LAG_EXEC_CMDS,
+                timeout=90,
+            )
+            wait_for(host_a, "PktLag set to 120", timeout=30)
+
+            lag_first = session.client(address, "lag-first", "contest", exec_cmds=LAG_EXEC_CMDS, timeout=60)
+            lag_second = session.client(address, "lag-second", "contest", exec_cmds=LAG_EXEC_CMDS, timeout=60)
+            wait_for(lag_first, "PktLag set to 120", timeout=30)
+            wait_for(lag_second, "PktLag set to 120", timeout=30)
+
+            wait_for_regex(lag_first, r"ReedTest p[12] pass-complete", timeout=60)
+            wait_for_regex(lag_second, r"ReedTest p[12] pass-complete", timeout=60)
+
+            first_match = re.search(r"ReedTest holder=([12])", lag_first[1].read_text(errors="replace"))
+            second_match = re.search(r"ReedTest holder=([12])", lag_second[1].read_text(errors="replace"))
+            assert first_match and second_match, (
+                f"Missing initial non-zero holder log lines in {lag_first[1]} / {lag_second[1]}"
+            )
+            w1, w2 = first_match.group(1), second_match.group(1)
+            assert w1 == w2 and w1 in {"1", "2"}, (
+                f"Lagged clients disagreed on initial contest winner: lag-first={w1}, lag-second={w2}"
+            )
+            print(f"Lagged initial contest winner agreed: {w1}", flush=True)
+
+            assert_no_skipped_saves(host_a[1])
+            wait_for_revision(world, 1, timeout=10)
+            for peer in (lag_first, lag_second, host_a):
+                stop(peer[0])
+            current_rev = read_save(world)["revision"]
+            print(f"Phase A ended at committed revision {current_rev}", flush=True)
+
+            # Phase B: guest disconnect while holding and recovery kick under lag.
+            host_b, address = session.server(
+                current_rev,
+                rust_port,
+                name=f"lag-server-{current_rev}",
+                exec_cmds=LAG_EXEC_CMDS,
+                timeout=90,
+            )
+            wait_for(host_b, "PktLag set to 120", timeout=30)
+
+            lag_watch = session.client(address, "lag-watch", "watch", exec_cmds=LAG_EXEC_CMDS, timeout=60)
+            lag_hold = session.client(address, "lag-hold", "hold", exec_cmds=LAG_EXEC_CMDS, timeout=60)
+            wait_for(lag_watch, "PktLag set to 120", timeout=30)
+            wait_for(lag_hold, "PktLag set to 120", timeout=30)
+
+            for peer in (lag_watch, lag_hold):
+                wait_for(peer, "ReedTest holder=2", timeout=60)
+            stop(lag_hold[0])
+            wait_for(host_b, "UNetDriver::RemoveClientConnection", timeout=60)
+            wait_for_count(lag_watch, "ReedTest holder=0", 2, timeout=60)
+
+            lag_rejoin = session.client(address, "lag-rejoin", "kick", exec_cmds=LAG_EXEC_CMDS, timeout=60)
+            wait_for(lag_rejoin, "PktLag set to 120", timeout=30)
+            for peer in (lag_watch, lag_rejoin):
+                wait_for(peer, "ReedTest ball moved", timeout=60)
+
+            assert_no_skipped_saves(host_a[1])
+            assert_no_skipped_saves(host_b[1])
+            final_save = wait_for_revision(world, current_rev + 1, timeout=10)
+            assert final_save["revision"] > current_rev
+            print("Reedwake latency contest smoke test passed", flush=True)
+
+
+def main():
+    suites = {
+        "persistence": test_persistence,
+        "split": test_split_screen,
+        "latency": test_latency_contest,
+    }
+    requested = sys.argv[1:] or list(suites)
+    unknown = [name for name in requested if name not in suites]
+    if unknown:
+        raise SystemExit(
+            f"Unknown suite(s): {', '.join(unknown)}. Choose from: {', '.join(suites)}"
+        )
+    for name in requested:
+        print(f"=== Running suite: {name} ===", flush=True)
+        suites[name]()
+        print(f"=== Suite passed: {name} ===", flush=True)
+    print("Reedwake Unreal verification passed", flush=True)
+
+
+if __name__ == "__main__":
+    main()

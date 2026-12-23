@@ -7,12 +7,21 @@ The [C++ project](../game/Kinweave.uproject) runs on the installed Linux editor 
 Run `tools/reedwake build` from the repository root. This builds the Rust service and `KinweaveEditor Linux Development` with Unreal's bundled .NET SDK and Clang 20.1.8. The launcher accepts `UE_ROOT` pointing to the directory containing `Engine/`.
 
 1. Run `tools/reedwake world` in one terminal.
-2. Run `tools/reedwake host` in a second. This starts an editor game window acting as a listen server with player one and Pip.
-3. Once loaded, run `tools/reedwake join` in a third. Player two joins with Moss. The two slots follow connection order. On a shared desktop only the focused window receives controls.
+2. For two people on one machine, run `tools/reedwake local` in a second terminal. This opens a 1600x800 vertical split-screen window with Player 1 (`p1`, Pip) on the left and Player 2 (`p2`, Moss) on the right. Add `--horizontal` for a top/bottom split, `--gamepad-p2` to give Gamepad 0 to Player 2 while Player 1 keeps keyboard and mouse, or `--offline` to skip persistence.
+3. For separate networked windows instead, run `tools/reedwake host` (listen server with `p1`/Pip) and, once loaded, `tools/reedwake join` (`p2`/Moss). Slots follow connection order, and on a shared desktop only the focused window receives controls.
 
-Use WASD and mouse look. Press E within 210 cm of the loose ball to offer it near the ground, then lift after 0.4 seconds. Left-click throws the held ball. Right-click kicks a loose ball. A creature must be within 280 cm at pickup to inspect or nudge. A lost ball returns to the centre.
+### Controls
 
-The launchers bind locally. Set `REEDWAKE_PORT` for Unreal (default 7777) and `KINWEAVE_PORT` for Rust (8787). `tools/reedwake offline` runs one local player without saving. Run [the automated two-client test](verification.md) with `python3 tools/verify-unreal.py`.
+| Input setup | Player 1 (`p1`, Pip — left pane) | Player 2 (`p2`, Moss — right pane) |
+| --- | --- | --- |
+| Keyboard + mouse | `WASD` move, mouse look, `E` retrieve, left-click throw, right-click kick | — |
+| Shared keyboard (always active in `local`) | `WASD` move, mouse look, `E` retrieve, left-click throw, right-click kick | `I`/`J`/`K`/`L` move, Arrow keys look, `U` retrieve, `O` throw, `P` kick |
+| One gamepad (`local --gamepad-p2`) | Keyboard + mouse (Gamepad 0 skipped for P1) | Gamepad 0: left stick move, right stick look, `A`/Cross retrieve, `RB`/`RT` throw, `B`/Circle/`LB` kick |
+| Two gamepads (default) | Gamepad 0: left stick move, right stick look, `A`/Cross retrieve, `RB`/`RT` throw, `B`/Circle/`LB` kick | Gamepad 1: same twin-stick and button bindings |
+
+Press Retrieve within 210 cm of the loose ball to offer it near the ground, then lift after 0.4 seconds. A creature must be within 280 cm at pickup to inspect or nudge. A lost ball returns to the centre. No physical gamepad has been tested on hardware yet.
+
+The launchers bind locally. Set `REEDWAKE_PORT` for Unreal (default 7777) and `KINWEAVE_PORT` for Rust (8787). `tools/reedwake offline` runs one local player without saving. The underlying flags are `-KinweaveSplitScreen`, `-KinweaveSplitHorizontal` and `-KinweaveGamepadP2`. Run [the automated checks](verification.md) with `python3 tools/verify-unreal.py` (covers persistence/restart, local split-screen contest and bidirectional pass with guest removal, and networked contest, pass and guest disconnect under `NetEmulation.PktLag 120`).
 
 ## Where to iterate
 

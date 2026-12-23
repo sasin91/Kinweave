@@ -10,15 +10,17 @@ A cooperative fantasy RPG experiment. The first question is whether two people a
 
 Run `tools/reedwake build` from the repository root. Set `UE_ROOT` if Unreal lives outside `/opt/unreal-engine`. Try `tools/reedwake offline` for one window without persistence.
 
-For two players, run each command in its own terminal on the same machine, in order.
+For two people on one machine, start `tools/reedwake world` in one terminal and `tools/reedwake local` in a second. It opens a single 1600x800 vertical split-screen window where both players act simultaneously (add `--horizontal` for top/bottom split, `--gamepad-p2` to give Gamepad 0 to Player 2, or `--offline` to skip saving). For separate networked windows, run `host` then `join` in order; only the focused window takes input in that mode. See the [playtest guide](docs/playtest.md).
 
 | Command | What it starts |
 | --- | --- |
 | `tools/reedwake world` | Laravel Rust and the saved profiles |
-| `tools/reedwake host` | First game window, server and Pip |
-| `tools/reedwake join` | Second game window and Moss, once the clearing has loaded |
+| `tools/reedwake local` | One 1600x800 split-screen window with Pip (`p1`) and Moss (`p2`) simultaneously |
+| `tools/reedwake host` | First networked window, server and Pip |
+| `tools/reedwake join` | Second networked window and Moss, once the clearing has loaded |
+| `tools/reedwake offline` | One local window without persistence |
 
-Move with **WASD** and look with the mouse. Stand near the ball, press **E** and wait for it to rise. **Left-click** to throw. **Right-click** to kick a loose ball. Try retrieving near Moss before throwing. See [Linux setup and limitations](docs/unreal.md).
+**Player 1 (`p1`, Pip):** Move with **WASD**, look with the mouse, **E** to retrieve, **left-click** to throw, **right-click** to kick a loose ball. **Player 2 (`p2`, Moss in `local`):** Move with **I/J/K/L**, look with the **arrow keys**, **U** to retrieve, **O** to throw, **P** to kick. Gamepads work alongside keyboard controls (`--gamepad-p2` assigns Gamepad 0 to Player 2 while Player 1 keeps keyboard and mouse). Try retrieving near Moss before throwing. See [Linux setup and limitations](docs/unreal.md).
 
 ## Try the headless version
 
@@ -56,4 +58,4 @@ The [test harness](docs/verification.md) uses disposable directories and ephemer
 
 ## Read next
 
-[Vision](docs/game-vision.md) · [Play rules](docs/game-design.md) · [Architecture and wire protocol](docs/architecture.md) · [Framework findings](docs/framework.md) · [Roadmap](docs/roadmap.md)
+[Vision](docs/game-vision.md) · [Play rules](docs/game-design.md) · [Review and development plan](docs/roadmap.md) · [Architecture and wire protocol](docs/architecture.md) · [Framework findings](docs/framework.md)

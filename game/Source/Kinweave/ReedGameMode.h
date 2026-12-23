@@ -7,6 +7,7 @@
 class AReedBall;
 class AReedCreature;
 class UReedBridge;
+struct FInputKeyEventArgs;
 
 UCLASS()
 class KINWEAVE_API AReedGameMode : public AGameModeBase
@@ -17,6 +18,7 @@ public:
     AReedGameMode();
     virtual void InitGame(const FString& Map, const FString& Options, FString& Error) override;
     virtual void StartPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual FString InitNewPlayer(APlayerController* Player, const FUniqueNetIdRepl& Id,
         const FString& Options, const FString& Portal) override;
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
@@ -26,6 +28,7 @@ public:
     void OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall);
 
 private:
+    bool RouteSplitScreenKey(FInputKeyEventArgs& EventArgs);
     UPROPERTY()
     TObjectPtr<UReedBridge> Bridge;
 

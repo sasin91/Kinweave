@@ -54,12 +54,32 @@ private:
     TObjectPtr<UStaticMeshComponent> Tunic;
 
     void LookUp(float Value);
+    bool IsSplitScreenGuest() const;
     double NextPlayAt = 0;
 #if WITH_EDITOR
+    enum class ESmokePhase : uint8
+    {
+        WaitPlayers,
+        Contest,
+        HoldToThrowFirst,
+        WaitFirstPass,
+        ChaseAndReturn,
+        HoldToThrowReturn,
+        WaitPartnerReturn,
+        SplitGuestGrabForDrop,
+        SplitWaitGuestDrop,
+        Done
+    };
+
     void SmokeStep();
     FString Scenario, LastResponse[2];
     int32 Samples = 0;
     int32 LastHolder = -1;
     bool bSawFlight = false;
+    ESmokePhase SmokePhase = ESmokePhase::WaitPlayers;
+    int32 PhaseTicks = 0;
+    bool bSawPartnerHold = false;
+    bool bGrabbedForDrop = false;
+    TWeakObjectPtr<AActor> SmokeMoveTarget;
 #endif
 };

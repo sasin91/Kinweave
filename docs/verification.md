@@ -2,11 +2,13 @@
 
 ## Unreal network test
 
-Run `tools/reedwake build` then `python3 tools/verify-unreal.py`. The test uses an ephemeral world, an editor server and two headless game processes on loopback. Logs go to `game/Saved/ReedTest/`.
+Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specific suite names: `persistence`, `split`, `latency`). Each suite uses its own ephemeral Rust world, disposable ports and headless Unreal processes on loopback. Logs go to `game/Saved/ReedTest/`.
 
-On Linux with Unreal 5.9.0, both clients observed the same holder and Moss inspecting. Restarting Rust restored revision 1 without releasing the ball. Disconnecting the holder released it. The returning player kicked and both clients observed the ball move and Moss chase. Restarting Unreal restored revision 2. Both clients then saw Pip nudge and chase a throw. The final save held two memories per creature at revision 4.
+- **`persistence`:** Passed on Linux with Unreal 5.9.0. Both clients observed the same holder and Moss inspecting. Restarting Rust restored revision 1 without releasing the ball. Disconnecting the holder released it. The returning player kicked and both clients observed the ball move and Moss chase. Restarting Unreal restored revision 2. Both clients then saw Pip nudge and chase a throw. The final save held two memories per creature at revision 4, with zero `"Skipped unsaved observation"` log lines on both servers.
+- **`split` (Milestone 1 — passed):** Runs one headless process with `-KinweaveSplitScreen` and `-ReedTest=split`. Verified both local players joined (`Joined p1`, `Joined p2`), agreed on the initial contest winner (`1`), completed a bidirectional pass (`ReedTest p1 pass-complete`, `ReedTest p2 pass-complete`), logged guest removal while holding (`ReedTest split-guest-removed`), recovered the dropped ball with `p1` (`ReedTest p1 recovered-after-drop`), had zero skipped saves and committed revision 6.
+- **`latency` (Milestone 1 — passed):** Runs two networked clients and a server with `-ExecCmds=t.MaxFPS 60, NetEmulation.PktLag 120, NetEmulation.PktLagVariance 30`, confirming `PktLag set to 120` in every Unreal log. Phase A (`-ReedTest=contest`) verified both clients agreed on the initial contest winner (`1`), completed a bidirectional pass and committed revision 4. Phase B started a fresh lagged server at revision 4, grabbed the ball as `p2`, disconnected the holder, confirmed the drop replicated as a second `ReedTest holder=0` on the watcher, rejoined to kick, confirmed both saw `ReedTest ball moved`, had zero skipped saves across both servers and committed revision 6.
 
-A separate Vulkan run captured [the connected client view](reedwake.png). The test invokes the same Blueprint-callable actions as the input bindings. Manual control feel, simultaneous grabs under latency, WAN play and a packaged dedicated server remain unverified.
+A separate Vulkan run captured [the connected client view](reedwake.png). The test invokes the same Blueprint-callable actions as the input bindings. Live-display two-player control feel, physical gamepad hardware (no physical controller was connected on the test host), WAN play and a packaged dedicated server remain unverified.
 
 ## Headless clearing
 
