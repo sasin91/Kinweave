@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+**/storage/kinweave/
+/game/Binaries/
+/game/DerivedDataCache/
+/game/Intermediate/
+/game/Saved/
+/game/.vs/
+*.sln
+*.code-workspace

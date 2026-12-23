@@ -1,0 +1,42 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "ReedGameMode.generated.h"
+
+class AReedBall;
+class AReedCreature;
+class UReedBridge;
+
+UCLASS()
+class KINWEAVE_API AReedGameMode : public AGameModeBase
+{
+    GENERATED_BODY()
+
+public:
+    AReedGameMode();
+    virtual void InitGame(const FString& Map, const FString& Options, FString& Error) override;
+    virtual void StartPlay() override;
+    virtual FString InitNewPlayer(APlayerController* Player, const FUniqueNetIdRepl& Id,
+        const FString& Options, const FString& Portal) override;
+    virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+    virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* Player, const FTransform& Transform) override;
+    virtual void Logout(AController* Player) override;
+
+    void OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall);
+
+private:
+    UPROPERTY()
+    TObjectPtr<UReedBridge> Bridge;
+
+    UPROPERTY()
+    TObjectPtr<AReedBall> Ball;
+
+    UPROPERTY()
+    TObjectPtr<AReedCreature> Creatures[2];
+
+    UPROPERTY()
+    TObjectPtr<AActor> Starts[2];
+
+    TWeakObjectPtr<AController> Seats[2];
+};

@@ -1,0 +1,53 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "ReedCreature.generated.h"
+
+class UStaticMeshComponent;
+
+UCLASS()
+class KINWEAVE_API AReedCreature : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    AReedCreature();
+    void Initialize(int32 InSlot);
+    FString React(const FString& Action, AActor* Ball, bool bHasInspected);
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+    UPROPERTY(ReplicatedUsing=OnRep_Slot, BlueprintReadOnly, Category="Companion")
+    int32 Slot = 0;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Companion")
+    FString Reaction = TEXT("idle");
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Companion")
+    TObjectPtr<AActor> Target;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Companion", meta=(ClampMin="0"))
+    float ChaseSpeed = 620.f;
+
+protected:
+    virtual void BeginPlay() override;
+
+private:
+    UFUNCTION()
+    void OnRep_Slot();
+
+    void BuildShape();
+    void Move(float DeltaSeconds);
+    void Pose(float DeltaSeconds);
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> Body;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> Plumes;
+
+    FVector Home = FVector::ZeroVector;
+    float Remaining = 0.f;
+    float Phase = 0.f;
+};

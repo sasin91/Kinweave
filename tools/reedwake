@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Run from any directory. All networked games here bind to loopback.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+engine="${UE_ROOT:-/opt/unreal-engine}/Engine"
+editor="$engine/Binaries/Linux/UnrealEditor"
+project="$PWD/game/Kinweave.uproject"
+game_port="${REEDWAKE_PORT:-7777}"
+world_port="${KINWEAVE_PORT:-8787}"
+flags=(-MULTIHOME=127.0.0.1 -nosplash)
+window=(-game -windowed -ResX=1280 -ResY=720)
+case "${1:-}" in
+    build)
+        (cd web && cargo build --locked --bin clearing)
+        exec "$engine/Build/BatchFiles/Linux/Build.sh" KinweaveEditor Linux Development \
+            -Project="$project" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=5
+        ;;
+    game-build)
+        # UE 5.9 generates an RHI include directory even for a precompiled Linux engine.
+        rhi="$engine/Intermediate/Build/Linux/x64/UnrealGame/Development/RHI"
+        build=("$engine/Build/BatchFiles/Linux/Build.sh" Kinweave Linux Development
+               -Project="$project" -WaitMutex -MaxParallelActions=5)
+        if [[ -w "$rhi" || -d "$rhi/Gen" || ! -d "$rhi" ]]; then
+            exec "${build[@]}"
+        fi
+        local_rhi="$PWD/game/Intermediate/LocalRHI"
+        mkdir -p "$local_rhi"
+        cp -R "$rhi/." "$local_rhi/"
+        exec bwrap --bind / / --dev-bind /dev /dev --proc /proc --bind "$local_rhi" "$rhi" "${build[@]}"
+        ;;
+    world)
+        cd web
+        exec ./target/debug/clearing
+        ;;
+    host)
+        exec "$editor" "$project" '/Engine/Maps/Entry?listen' "${flags[@]}" "${window[@]}" \
+            "-port=$game_port" "-KinweavePort=$world_port"
+        ;;
+    join)
+        exec "$editor" "$project" "127.0.0.1:$game_port" "${flags[@]}" "${window[@]}"
+        ;;
+    offline)
+        exec "$editor" "$project" -KinweaveOffline "${flags[@]}" "${window[@]}"
+        ;;
+    *)
+        echo 'Usage: tools/reedwake build|game-build|world|host|join|offline' >&2
+        exit 2
+        ;;
+esac

@@ -1,0 +1,65 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "ReedPlayer.generated.h"
+
+class UStaticMeshComponent;
+
+UENUM()
+enum class EReedIntent : uint8
+{
+    Retrieve,
+    Throw,
+    Kick
+};
+
+UCLASS()
+class KINWEAVE_API AReedPlayer : public ACharacter
+{
+    GENERATED_BODY()
+
+public:
+    AReedPlayer();
+
+    UPROPERTY(ReplicatedUsing = OnRep_Slot, BlueprintReadOnly, Category = "Reedwake")
+    int32 Slot = 0;
+
+    void AssignSlot(int32 InSlot);
+    virtual void UnPossessed() override;
+
+    UFUNCTION(BlueprintCallable, Category = "Reedwake")
+    void Retrieve();
+
+    UFUNCTION(BlueprintCallable, Category = "Reedwake")
+    void ThrowBall();
+
+    UFUNCTION(BlueprintCallable, Category = "Reedwake")
+    void Kick();
+
+protected:
+    virtual void BeginPlay() override;
+    virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+    UFUNCTION(Server, Reliable)
+    void ServerPlay(EReedIntent Intent);
+
+    UFUNCTION()
+    void OnRep_Slot();
+
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Tunic;
+
+    void LookUp(float Value);
+    double NextPlayAt = 0;
+#if WITH_EDITOR
+    void SmokeStep();
+    FString Scenario, LastResponse[2];
+    int32 Samples = 0;
+    int32 LastHolder = -1;
+    bool bSawFlight = false;
+#endif
+};
