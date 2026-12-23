@@ -37,6 +37,7 @@ Let players talk. If someone gets stuck, give just enough help to continue and r
 2. Did Moss's partner kick before the first inspection? An immediate pickup can skip the contrast. Mark it **unseen** if they never had the opportunity to see Moss hang back.
 3. Write down the first time someone adjusts aim, timing or position for a creature. What happened next? Record a made-up rule, a quiet moment or a decision to stop just as readily.
 4. Check memories privately with `node tools/play.mjs`. If both creatures reach two memories, note what players freely do afterwards. Leave this unanswered if the session ends earlier. Never ask them to finish the set.
+5. Note whether players notice Pip's crouch before a tap and deliberately set up or step in to intercept a return—or steer away to protect the ball.
 
 Ask each player separately **“What did you think would happen on that last pass?”** and **“What would you try if you came back?”** Let them name what mattered.
 

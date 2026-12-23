@@ -166,7 +166,8 @@ void AReedGameMode::Logout(AController* Player)
 void AReedGameMode::OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall)
 {
     if (PlayedBall != Ball || Slot < 1 || Slot > 2 || !Creatures[Slot - 1]) return;
-    const FString Response = Creatures[Slot - 1]->React(Action, Ball, Bridge->HasInspected());
+    APawn* ActorPawn = Seats[Slot - 1].IsValid() ? Seats[Slot - 1]->GetPawn() : nullptr;
+    const FString Response = Creatures[Slot - 1]->React(Action, Ball, Bridge->HasInspected(), ActorPawn);
     UE_LOG(LogReedwake, Display, TEXT("p%d %s -> %s"), Slot, *Action, *Response);
     Bridge->Observe(Slot, Action, Response);
 }

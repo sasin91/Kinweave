@@ -21,6 +21,8 @@ public:
     bool TryRetrieve(APawn* Pawn);
     bool TryThrow(APawn* Pawn);
     bool TryKick(APawn* Pawn);
+    bool IsSlowLooseBall(double MaxSpeed2D = 450.0, double MaxHeight = 75.0) const;
+    bool TryCompanionTap(AActor* Companion, const FVector& ReturnPoint);
     void DropIfHeldBy(APawn* Pawn);
 
 protected:

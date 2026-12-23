@@ -80,6 +80,14 @@ private:
     int32 PhaseTicks = 0;
     bool bSawPartnerHold = false;
     bool bGrabbedForDrop = false;
+    bool bSawPipTap = false;
+    bool bLoggedTapReturn = false;
+    double MaxDistBeforeTap = 0.0;
+    int32 TapSettleTicks = 0;
+    bool bLoggedTapSettled = false;
+    bool bSawPipCrouch = false;
+    int32 CancelVerifyTicks = 0;
+    bool bLoggedCancelVerified = false;
     TWeakObjectPtr<AActor> SmokeMoveTarget;
 #endif
 };

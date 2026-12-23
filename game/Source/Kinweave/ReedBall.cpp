@@ -121,6 +121,39 @@ bool AReedBall::TryKick(APawn* Pawn)
     return true;
 }
 
+bool AReedBall::IsSlowLooseBall(double MaxSpeed2D, double MaxHeight) const
+{
+    if (!HasAuthority() || GetHolder() || GetActorLocation().Z > MaxHeight)
+    {
+        return false;
+    }
+    const FVector Vel = Sphere->GetPhysicsLinearVelocity();
+    return Vel.Size2D() <= MaxSpeed2D && FMath::Abs(Vel.Z) <= 180.0;
+}
+
+bool AReedBall::TryCompanionTap(AActor* Companion, const FVector& ReturnPoint)
+{
+    if (!HasAuthority() || !IsValid(Companion) || GetHolder())
+    {
+        return false;
+    }
+    if (FVector::Dist2D(Companion->GetActorLocation(), GetActorLocation()) > 160.0)
+    {
+        return false;
+    }
+    if (GetActorLocation().Z > 85.0 || Sphere->GetPhysicsLinearVelocity().Size2D() > 500.0)
+    {
+        return false;
+    }
+    const FVector ToReturn(ReturnPoint.X - GetActorLocation().X, ReturnPoint.Y - GetActorLocation().Y, 0.0);
+    const FVector Dir = ToReturn.IsNearlyZero(10.0)
+        ? FVector(Companion->GetActorForwardVector().X, Companion->GetActorForwardVector().Y, 0.0).GetSafeNormal()
+        : ToReturn.GetSafeNormal();
+    Sphere->AddImpulse((Dir * 540.0 + FVector::UpVector * 115.0) - Sphere->GetPhysicsLinearVelocity(), NAME_None, true);
+    ForceNetUpdate();
+    return true;
+}
+
 void AReedBall::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);

@@ -156,6 +156,12 @@ def assert_no_skipped_saves(log_path):
     assert "Skipped unsaved observation" not in text, f"Unexpected skipped save in {log_path}"
 
 
+def assert_absent(log_path, messages):
+    text = log_path.read_text(errors="replace")
+    for message in messages:
+        assert message not in text, f"Unexpected {message!r} in {log_path}"
+
+
 def read_rust_port(rust_child):
     return rust_child[1].read_text().splitlines()[0].split(":")[-1]
 
@@ -226,6 +232,8 @@ def test_persistence():
             assert_no_skipped_saves(host[1])
             for peer in (first, second, host):
                 stop(peer[0])
+            for peer in (first, second):
+                assert_absent(peer[1], ("ReedTest p2 crouch", "ReedTest p2 tap"))
 
             host, address = session.server(2, rust_port)
             first = session.client(address, "thrower", "throw")
@@ -359,11 +367,83 @@ def test_latency_contest():
             print("Reedwake latency contest smoke test passed", flush=True)
 
 
+def test_pip_tap():
+    """Suite 4: Pip's transient crouch-and-tap return and cancellation on pickup."""
+    # Phase A: Pip crouches and taps a slow loose ball once back toward p1, with no new memory.
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="pip-tap-rust-0")
+            rust_port = read_rust_port(rust)
+            host, address = session.server(0, rust_port, name="pip-tap-server-0")
+            client = session.client(address, "pip-tap", "pip-tap")
+            for message in (
+                "ReedTest p1 chase",
+                "ReedTest p1 crouch",
+                "ReedTest p1 tap",
+                "ReedTest pip-tap-returned",
+                "ReedTest pip-tap-settled",
+            ):
+                wait_for(client, message, timeout=45)
+
+            committed(world, 1, [1, 0])
+            time.sleep(1.0)
+            for peer in (client, host):
+                stop(peer[0])
+
+            save = read_save(world)
+            assert save is not None and save["revision"] == 1, (
+                f"Expected revision to remain 1 after pip-tap, got {None if save is None else save['revision']}"
+            )
+            assert [c["bond"] for c in save["state"]["creatures"]] == [1, 0], (
+                f"Expected bonds [1, 0] after pip-tap, got {[c['bond'] for c in save['state']['creatures']]}"
+            )
+
+            text = client[1].read_text(errors="replace")
+            tap_count = text.count("ReedTest p1 tap")
+            chase_count = text.count("ReedTest p1 chase")
+            assert tap_count == 1, f"Expected exactly 1 pip tap in {client[1]}, got {tap_count}"
+            assert chase_count == 1, f"Expected exactly 1 pip chase in {client[1]}, got {chase_count}"
+            assert_absent(client[1], ("ReedTest p2 crouch", "ReedTest p2 tap"))
+            assert_no_skipped_saves(host[1])
+
+    # Phase B: p2 collecting the ball while Pip crouches cancels the tap cleanly.
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="pip-cancel-rust-0")
+            rust_port = read_rust_port(rust)
+            host, address = session.server(0, rust_port, name="pip-cancel-server-0")
+            cancel_p1 = session.client(address, "pip-cancel-p1", "pip-cancel")
+            cancel_p2 = session.client(address, "pip-cancel-p2", "pip-cancel")
+            for message in (
+                "ReedTest p1 chase",
+                "ReedTest holder=2",
+                "ReedTest p1 idle",
+            ):
+                wait_for(cancel_p1, message, timeout=45)
+            for message in (
+                "ReedTest p1 crouch",
+                "ReedTest holder=2",
+                "ReedTest pip-cancel-verified",
+            ):
+                wait_for(cancel_p2, message, timeout=45)
+
+            for peer in (cancel_p1, cancel_p2, host):
+                stop(peer[0])
+
+            for peer in (cancel_p1, cancel_p2):
+                assert_absent(peer[1], ("ReedTest p1 tap",))
+            assert_no_skipped_saves(host[1])
+            print("Reedwake Pip tap smoke test passed", flush=True)
+
+
 def main():
     suites = {
         "persistence": test_persistence,
         "split": test_split_screen,
         "latency": test_latency_contest,
+        "pip_tap": test_pip_tap,
     }
     requested = sys.argv[1:] or list(suites)
     unknown = [name for name in requested if name not in suites]

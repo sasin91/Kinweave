@@ -14,7 +14,7 @@ class KINWEAVE_API AReedCreature : public AActor
 public:
     AReedCreature();
     void Initialize(int32 InSlot);
-    FString React(const FString& Action, AActor* Ball, bool bHasInspected);
+    FString React(const FString& Action, AActor* Ball, bool bHasInspected, AActor* InReturnTarget = nullptr);
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -29,6 +29,15 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Companion", meta=(ClampMin="0"))
     float ChaseSpeed = 620.f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Companion", meta=(ClampMin="0"))
+    float TapSlowSpeed = 450.f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Companion", meta=(ClampMin="0"))
+    float TapReach = 135.f;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Companion", meta=(ClampMin="0"))
+    float CrouchDuration = 0.35f;
 
 protected:
     virtual void BeginPlay() override;
@@ -48,6 +57,9 @@ private:
     TArray<TObjectPtr<UStaticMeshComponent>> Plumes;
 
     FVector Home = FVector::ZeroVector;
+    TWeakObjectPtr<AActor> ReturnTarget;
     float Remaining = 0.f;
+    float CrouchRemaining = 0.f;
     float Phase = 0.f;
+    bool bTappedThisChase = false;
 };

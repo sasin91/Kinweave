@@ -270,8 +270,10 @@ void AReedPlayer::SmokeStep()
         UE_LOG(LogTemp, Display, TEXT("ReedTest ball moved"));
         bSawFlight = true;
     }
+    AReedCreature* Pip = nullptr;
     for (TActorIterator<AReedCreature> It(GetWorld()); It; ++It)
     {
+        if (It->Slot == 1) Pip = *It;
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
@@ -462,6 +464,57 @@ void AReedPlayer::SmokeStep()
         return;
     }
 
+    if (Scenario == TEXT("pip-cancel"))
+    {
+        int32 Players = 0;
+        AReedPlayer* Partner = nullptr;
+        for (TActorIterator<AReedPlayer> It(GetWorld()); It; ++It)
+        {
+            ++Players;
+            if (*It != this) Partner = *It;
+        }
+        if (Players < 2) return;
+        ++Samples;
+        if (Slot == 1)
+        {
+            if (Samples < 8 && Partner)
+            {
+                const FVector Delta = Partner->GetActorLocation() - GetActorLocation();
+                PC->SetControlRotation(FRotator(0.f, Delta.Rotation().Yaw, 0.f));
+            }
+            if (Samples == 8) Kick();
+        }
+        else if (Slot == 2 && Pip)
+        {
+            if (!bLoggedCancelVerified && Current == 0 &&
+                (Pip->Reaction == TEXT("chase") || Pip->Reaction == TEXT("crouch")))
+            {
+                SmokeMoveTarget = Ball;
+            }
+            if (!bSawPipCrouch && Pip->Reaction == TEXT("crouch"))
+            {
+                bSawPipCrouch = true;
+            }
+            if (bSawPipCrouch)
+            {
+                if (Current == 0)
+                {
+                    Retrieve();
+                }
+                else if (Current == Slot && !bLoggedCancelVerified)
+                {
+                    SmokeMoveTarget.Reset();
+                    if (++CancelVerifyTicks >= 8)
+                    {
+                        UE_LOG(LogTemp, Display, TEXT("ReedTest pip-cancel-verified"));
+                        bLoggedCancelVerified = true;
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     if (Scenario == TEXT("throw"))
     {
         int32 Players = 0;
@@ -471,9 +524,47 @@ void AReedPlayer::SmokeStep()
     if (++Samples == 8)
     {
         if (Scenario == TEXT("capture")) PC->ConsoleCommand(TEXT("HighResShot 1"));
-        if (Scenario == TEXT("kick")) Kick();
+        if (Scenario == TEXT("kick") || Scenario == TEXT("pip-tap")) Kick();
         if (Scenario == TEXT("hold") || Scenario == TEXT("throw")) Retrieve();
     }
     if (Scenario == TEXT("throw") && Samples == 20) ThrowBall();
+    if (Scenario == TEXT("pip-tap") && Samples >= 8 && Pip)
+    {
+        if (!bSawPipTap)
+        {
+            if (Pip->Reaction == TEXT("chase") || Pip->Reaction == TEXT("crouch"))
+            {
+                MaxDistBeforeTap = FMath::Max(MaxDistBeforeTap, FVector::Dist2D(GetActorLocation(), Ball->GetActorLocation()));
+            }
+            else if (Pip->Reaction == TEXT("tap"))
+            {
+                bSawPipTap = true;
+            }
+        }
+        else
+        {
+            const double CurrentDist = FVector::Dist2D(GetActorLocation(), Ball->GetActorLocation());
+            if (!bLoggedTapReturn && MaxDistBeforeTap - CurrentDist >= 150.0)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest pip-tap-returned"));
+                bLoggedTapReturn = true;
+            }
+            if (bLoggedTapReturn && !bLoggedTapSettled)
+            {
+                if (Pip->Reaction == TEXT("idle"))
+                {
+                    if (++TapSettleTicks >= 10)
+                    {
+                        UE_LOG(LogTemp, Display, TEXT("ReedTest pip-tap-settled"));
+                        bLoggedTapSettled = true;
+                    }
+                }
+                else
+                {
+                    TapSettleTicks = 0;
+                }
+            }
+        }
+    }
 }
 #endif

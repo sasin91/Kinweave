@@ -30,8 +30,8 @@ Moss is the first example of a shared experience changing future behaviour. Ther
 
 ## Could Pip play it back?
 
-If players leave the creatures out of their game, try one change. When Pip catches up to a slowly rolling ball during a chase, Pip crouches, then taps it a short distance back towards the thrower or kicker. A player who notices the crouch can run to receive it or step in and collect the ball. A fast pass should still sail past Pip.
+Pip's crouch-and-tap experiment is now implemented in Unreal for playtesting. When Pip catches up to a slow loose ball during a chase (`Speed2D <= 450 cm/s`, `Z <= 75 cm`, `|Vz| <= 180 cm/s`, `Dist2D <= 135 cm`), Pip enters a `0.35s` `crouch` telegraph aimed toward the thrower or kicker, then follows through with a `0.45s` `tap` that applies a gentle return impulse (`Dir2D * 540 + Up * 115`) before returning to `idle`. A player who notices the crouch can run to receive it or step in and collect the ball. Fast passes sail past Pip untouched.
 
-Keep the tap separate from the pickup nudge. Unreal checks for a loose ball in reach at contact, cancels if someone takes it and permits at most one tap per chase. A tap starts no further chase and creates no memory. Leave Moss unchanged for comparison.
+Keep the tap separate from the pickup nudge. Both states are transient and Unreal-only: collecting the ball (or the ball leaving reach, accelerating above `500 cm/s`, or rising above `85 cm`) during `crouch` cancels cleanly without tapping. Pip makes at most one tap per chase. A tap starts no further chase and creates no memory, bond or Rust observation. Moss stays unchanged for comparison and never enters `crouch` or `tap`.
 
-Keep the change if players start setting up returns and can still pass to each other freely. If they steer around Pip to protect the ball, try a visible invitation without the impulse. If they already involve Pip in the baseline, first find out what they would miss by changing it.
+After human playtests, keep the change if players start setting up returns and can still pass to each other freely. If they steer around Pip to protect the ball, try a visible invitation without the impulse. If they already involve Pip without using the return, check what they would miss by keeping it.
