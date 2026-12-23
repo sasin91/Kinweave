@@ -19,6 +19,7 @@ public:
     void Open(UWorld* World, AReedPlayer* GuestPlayer);
     void Close();
     void SetOverlayVisible(bool bVisible);
+    void SetFlightStatus(bool bMounted, float Vigor, bool bTailwind);
 
 private:
     void HandleWindowClosed(const TSharedRef<SWindow>& Window);

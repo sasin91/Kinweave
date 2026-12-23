@@ -24,6 +24,7 @@
 #include "ReedGuestWindow.h"
 #include "ReedMat.h"
 #include "ReedPlayer.h"
+#include "ReedWyrm.h"
 #include "Widgets/SWindow.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogReedwake, Log, All);
@@ -34,6 +35,7 @@ bool IsPlayerTwoKey(const FKey& Key)
 {
     return Key == EKeys::I || Key == EKeys::J || Key == EKeys::K || Key == EKeys::L ||
            Key == EKeys::U || Key == EKeys::O || Key == EKeys::P || Key == EKeys::H ||
+           Key == EKeys::N || Key == EKeys::RightControl ||
            Key == EKeys::RightShift ||
            Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right;
 }
@@ -71,6 +73,10 @@ void AReedGameMode::StartPlay()
             FVector(Side * 103, Side * 255, 0), FRotator::ZeroRotator);
         Creatures[Index]->Initialize(Index + 1);
     }
+    Wyrms[0] = GetWorld()->SpawnActor<AReedWyrm>(FVector(-220, -1100, 0), FRotator(0, -90, 0));
+    if (Wyrms[0]) Wyrms[0]->Initialize(1);
+    Wyrms[1] = GetWorld()->SpawnActor<AReedWyrm>(FVector(220, -1100, 0), FRotator(0, -90, 0));
+    if (Wyrms[1]) Wyrms[1]->Initialize(2);
     Super::StartPlay();
     const bool bDualWindow = FParse::Param(FCommandLine::Get(), TEXT("KinweaveDualWindow"));
     const bool bSplitScreen = FParse::Param(FCommandLine::Get(), TEXT("KinweaveSplitScreen"));
@@ -139,7 +145,7 @@ void AReedGameMode::StartPlay()
                     {
                         TSharedRef<SReedControlsOverlay> Overlay1 = SNew(SReedControlsOverlay).PlayerSlot(1);
                         Viewport->AddViewportWidgetForPlayer(First, Overlay1, 10);
-                        ViewportOverlays.Add(Overlay1);
+                        SlotOverlays[0] = Overlay1;
                     }
                 }
                 if (bSplitScreen && GI->GetNumLocalPlayers() >= 2)
@@ -149,7 +155,7 @@ void AReedGameMode::StartPlay()
                         TSharedRef<SReedControlsOverlay> Overlay2 =
                             SNew(SReedControlsOverlay).PlayerSlot(2).bUseSplitScreenKeys(true);
                         Viewport->AddViewportWidgetForPlayer(Second, Overlay2, 10);
-                        ViewportOverlays.Add(Overlay2);
+                        SlotOverlays[1] = Overlay2;
                     }
                 }
             }
@@ -168,16 +174,16 @@ void AReedGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
     }
     if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
     {
-        for (const TSharedPtr<SWidget>& Widget : ViewportOverlays)
+        for (TSharedPtr<SReedControlsOverlay>& Widget : SlotOverlays)
         {
             if (Widget.IsValid())
             {
                 Viewport->RemoveViewportWidgetForPlayer(nullptr, Widget.ToSharedRef());
+                Widget.Reset();
             }
         }
         Viewport->OnOverrideInputKey().Unbind();
     }
-    ViewportOverlays.Empty();
     Super::EndPlay(EndPlayReason);
 }
 
@@ -185,7 +191,7 @@ void AReedGameMode::ToggleControlsOverlay()
 {
     bOverlayVisible = !bOverlayVisible;
     const EVisibility Visibility = bOverlayVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
-    for (const TSharedPtr<SWidget>& Widget : ViewportOverlays)
+    for (const TSharedPtr<SReedControlsOverlay>& Widget : SlotOverlays)
     {
         if (Widget.IsValid())
         {
@@ -195,6 +201,19 @@ void AReedGameMode::ToggleControlsOverlay()
     if (GuestWindow)
     {
         GuestWindow->SetOverlayVisible(bOverlayVisible);
+    }
+}
+
+void AReedGameMode::UpdateFlightOverlay(int32 Slot, bool bMounted, float Vigor, bool bTailwind)
+{
+    if (Slot < 1 || Slot > 2) return;
+    if (TSharedPtr<SReedControlsOverlay>& Overlay = SlotOverlays[Slot - 1]; Overlay.IsValid())
+    {
+        Overlay->SetFlightStatus(bMounted, Vigor, bTailwind, Slot == 2 && bSplitScreenMode);
+    }
+    else if (Slot == 2 && GuestWindow)
+    {
+        GuestWindow->SetFlightStatus(bMounted, Vigor, bTailwind);
     }
 }
 
@@ -276,10 +295,17 @@ APawn* AReedGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* Pl
 
 void AReedGameMode::Logout(AController* Player)
 {
-    if (Ball) Ball->DropIfHeldBy(Player->GetPawn());
-    for (AReedMat* Mat : Mats)
+    if (APawn* Pawn = Player ? Player->GetPawn() : nullptr)
     {
-        if (Mat) Mat->DropIfHeldBy(Player->GetPawn());
+        if (Ball) Ball->DropIfHeldBy(Pawn);
+        for (AReedMat* Mat : Mats)
+        {
+            if (Mat) Mat->DropIfHeldBy(Pawn);
+        }
+        for (AReedWyrm* Wyrm : Wyrms)
+        {
+            if (Wyrm) Wyrm->Dismount(Pawn);
+        }
     }
     if (Player == Seats[1].Get() && GuestWindow)
     {

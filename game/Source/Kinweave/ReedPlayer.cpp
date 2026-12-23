@@ -25,6 +25,7 @@
 #include "ReedCreature.h"
 #include "ReedForage.h"
 #include "ReedMat.h"
+#include "ReedWyrm.h"
 #include "TimerManager.h"
 #include "ReedGameMode.h"
 #include "ReedShapes.h"
@@ -39,14 +40,14 @@ AReedPlayer::AReedPlayer()
     GetCharacterMovement()->AirControl = 0.35f;
     GetCharacterMovement()->bEnablePhysicsInteraction = false;
 
-    auto* Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
-    Arm->SetupAttachment(GetRootComponent());
-    Arm->TargetArmLength = 395.f;
-    Arm->TargetOffset = FVector(0, 0, 185);
-    Arm->SocketOffset = FVector(0, 120, 0);
-    Arm->bUsePawnControlRotation = true;
+    CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
+    CameraArm->SetupAttachment(GetRootComponent());
+    CameraArm->TargetArmLength = 395.f;
+    CameraArm->TargetOffset = FVector(0, 0, 185);
+    CameraArm->SocketOffset = FVector(0, 120, 0);
+    CameraArm->bUsePawnControlRotation = true;
     ViewCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("View"));
-    ViewCamera->SetupAttachment(Arm, USpringArmComponent::SocketName);
+    ViewCamera->SetupAttachment(CameraArm, USpringArmComponent::SocketName);
     ViewCamera->SetRelativeRotation(FRotator(-20, 0, 0));
 }
 
@@ -54,6 +55,12 @@ void AReedPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AReedPlayer, Slot);
+    DOREPLIFETIME(AReedPlayer, MountedWyrm);
+    DOREPLIFETIME(AReedPlayer, FlightSpeed);
+    DOREPLIFETIME(AReedPlayer, Vigor);
+    DOREPLIFETIME(AReedPlayer, bTailwind);
+    DOREPLIFETIME(AReedPlayer, BankAngle);
+    DOREPLIFETIME(AReedPlayer, WingbeatVisualTimer);
 }
 
 void AReedPlayer::AssignSlot(int32 InSlot)
@@ -74,6 +81,63 @@ void AReedPlayer::OnRep_Slot()
     if (ClientOverlay.IsValid() && (Slot == 1 || Slot == 2))
     {
         ClientOverlay->SetPlayerSlot(Slot);
+        bHasFlightOverlayState = false;
+    }
+}
+
+void AReedPlayer::OnRep_MountedWyrm()
+{
+    bHasLastAimYaw = false;
+    bUseControllerRotationYaw = (MountedWyrm == nullptr);
+    if (UCharacterMovementComponent* Move = GetCharacterMovement())
+    {
+        Move->SetMovementMode(MountedWyrm ? MOVE_Flying : MOVE_Walking);
+    }
+    bHasFlightOverlayState = false;
+}
+
+void AReedPlayer::DismountWyrm()
+{
+    if (!HasAuthority() || !MountedWyrm) return;
+    MountedWyrm->Dismount(this);
+    MountedWyrm = nullptr;
+    FlightSpeed = 0.f;
+    bTailwind = false;
+    BankAngle = 0.f;
+    WingbeatVisualTimer = 0.f;
+    bHasLastAimYaw = false;
+    bUseControllerRotationYaw = true;
+    if (UCharacterMovementComponent* Move = GetCharacterMovement())
+    {
+        Move->SetMovementMode(MOVE_Walking);
+        Move->Velocity = FVector::ZeroVector;
+    }
+    bHasFlightOverlayState = false;
+    ForceNetUpdate();
+}
+
+void AReedPlayer::UpdateFlightOverlay()
+{
+    const bool bMounted = (MountedWyrm != nullptr);
+    const int32 VigorCharges = FMath::Clamp(FMath::FloorToInt(Vigor + 0.001f), 0, 3);
+    const bool bChanged = !bHasFlightOverlayState ||
+        bMounted != bLastOverlayMounted ||
+        VigorCharges != LastOverlayVigor ||
+        bTailwind != bLastOverlayTailwind;
+    if (!bChanged) return;
+
+    bHasFlightOverlayState = true;
+    bLastOverlayMounted = bMounted;
+    LastOverlayVigor = VigorCharges;
+    bLastOverlayTailwind = bTailwind;
+
+    if (ClientOverlay.IsValid())
+    {
+        ClientOverlay->SetFlightStatus(bMounted, Vigor, bTailwind, IsSplitScreenGuest());
+    }
+    if (AReedGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AReedGameMode>() : nullptr)
+    {
+        Mode->UpdateFlightOverlay(Slot, bMounted, Vigor, bTailwind);
     }
 }
 
@@ -111,6 +175,7 @@ void AReedPlayer::EnsureClientOverlay()
         ClientOverlay = SNew(SReedControlsOverlay).PlayerSlot(Slot == 2 ? 2 : 1);
         ClientOverlay->SetVisibility(bClientOverlayVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
         Viewport->AddViewportWidgetForPlayer(LP, ClientOverlay.ToSharedRef(), 10);
+        bHasFlightOverlayState = false;
     }
 }
 
@@ -129,6 +194,10 @@ void AReedPlayer::UnPossessed()
     // The controller may already have released its pawn by GameMode::Logout.
     if (HasAuthority())
     {
+        if (MountedWyrm)
+        {
+            DismountWyrm();
+        }
         TArray<AActor*> Attached;
         GetAttachedActors(Attached);
         for (AActor* Actor : Attached)
@@ -189,30 +258,35 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 {
     Super::SetupPlayerInputComponent(Input);
     Input->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed, this, &AReedPlayer::Retrieve);
-    Input->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &AReedPlayer::ThrowBall);
-    Input->BindKey(EKeys::Gamepad_RightTrigger, IE_Pressed, this, &AReedPlayer::ThrowBall);
-    Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AReedPlayer::Kick);
-    Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &AReedPlayer::Kick);
+    Input->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+    Input->BindKey(EKeys::Gamepad_RightTrigger, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
+    Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
     Input->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &AReedPlayer::ToggleMat);
-    Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &ACharacter::Jump);
-    Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Released, this, &ACharacter::StopJumping);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
+    Input->BindKey(EKeys::Gamepad_DPad_Up, IE_Pressed, this, &AReedPlayer::ToggleMount);
     if (IsSplitScreenGuest())
     {
         Input->BindKey(EKeys::U, IE_Pressed, this, &AReedPlayer::Retrieve);
-        Input->BindKey(EKeys::O, IE_Pressed, this, &AReedPlayer::ThrowBall);
-        Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::Kick);
+        Input->BindKey(EKeys::O, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+        Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
         Input->BindKey(EKeys::H, IE_Pressed, this, &AReedPlayer::ToggleMat);
-        Input->BindKey(EKeys::RightShift, IE_Pressed, this, &ACharacter::Jump);
-        Input->BindKey(EKeys::RightShift, IE_Released, this, &ACharacter::StopJumping);
+        Input->BindKey(EKeys::N, IE_Pressed, this, &AReedPlayer::ToggleMount);
+        Input->BindKey(EKeys::RightShift, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
+        Input->BindKey(EKeys::RightShift, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
+        Input->BindKey(EKeys::RightControl, IE_Pressed, this, &AReedPlayer::GustSurge);
     }
     else
     {
         Input->BindKey(EKeys::E, IE_Pressed, this, &AReedPlayer::Retrieve);
         Input->BindKey(EKeys::F, IE_Pressed, this, &AReedPlayer::ToggleMat);
-        Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACharacter::Jump);
-        Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ACharacter::StopJumping);
-        Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowBall);
-        Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::Kick);
+        Input->BindKey(EKeys::G, IE_Pressed, this, &AReedPlayer::ToggleMount);
+        Input->BindKey(EKeys::LeftShift, IE_Pressed, this, &AReedPlayer::GustSurge);
+        Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
+        Input->BindKey(EKeys::SpaceBar, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
+        Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+        Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
         Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::AddControllerYawInput);
         Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
         if (GetNetMode() == NM_Client)
@@ -230,8 +304,130 @@ void AReedPlayer::LookUp(float Value)
 void AReedPlayer::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (HasAuthority() || IsLocallyControlled())
+    if (CameraArm)
     {
+        const float TargetArmLen = MountedWyrm ? 640.f : 395.f;
+        CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetArmLen, DeltaSeconds, 5.f);
+    }
+
+    bool bNearGroundWhileMounted = false;
+    if (MountedWyrm && (HasAuthority() || IsLocallyControlled()))
+    {
+        UCharacterMovementComponent* Move = GetCharacterMovement();
+        if (IsLocallyControlled())
+        {
+            if (APlayerController* LocalPC = GetController<APlayerController>())
+            {
+                FRotator ClampedRot = LocalPC->GetControlRotation();
+                ClampedRot.Pitch = FMath::Clamp(FRotator::NormalizeAxis(ClampedRot.Pitch), -65.f, 55.f);
+                LocalPC->SetControlRotation(ClampedRot);
+            }
+        }
+
+        const FRotator AimRot = Controller ? Controller->GetControlRotation() : GetActorRotation();
+        float YawDeltaRate = 0.f;
+        if (bHasLastAimYaw && DeltaSeconds > KINDA_SMALL_NUMBER)
+        {
+            YawDeltaRate = FRotator::NormalizeAxis(AimRot.Yaw - LastAimYaw) / DeltaSeconds;
+        }
+        LastAimYaw = AimRot.Yaw;
+        bHasLastAimYaw = true;
+
+        if (UWorld* World = GetWorld())
+        {
+            FHitResult Hit;
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(WyrmGroundCheck), false, this);
+            Params.AddIgnoredActor(MountedWyrm);
+            const FVector Origin = GetActorLocation();
+            bNearGroundWhileMounted = World->LineTraceSingleByChannel(
+                Hit, Origin, Origin - FVector(0.0, 0.0, 130.0), ECC_Visibility, Params);
+        }
+
+        if (FlightSpeed < 200.f && bNearGroundWhileMounted)
+        {
+            if (Move)
+            {
+                Move->MaxFlySpeed = 480.f;
+                Move->MaxAcceleration = 1500.f;
+                Move->BrakingDecelerationFlying = 1024.f;
+            }
+            Vigor = FMath::Clamp(Vigor + 0.45f * DeltaSeconds, 0.f, 3.f);
+            bTailwind = false;
+            BankAngle = FMath::FInterpTo(BankAngle, 0.f, DeltaSeconds, 6.f);
+            const float NewYaw = FMath::FixedTurn(GetActorRotation().Yaw, AimRot.Yaw, 200.f * DeltaSeconds);
+            SetActorRotation(FRotator(0.f, NewYaw, 0.f));
+        }
+        else
+        {
+            const float PitchRad = FMath::DegreesToRadians(FRotator::NormalizeAxis(AimRot.Pitch));
+            FlightSpeed += (-FMath::Sin(PitchRad) * (PitchRad < 0.f ? 1450.f : 1100.f)) * DeltaSeconds;
+            FlightSpeed = FMath::FInterpTo(FlightSpeed, 780.f, DeltaSeconds, 0.14f);
+            FlightSpeed = FMath::Clamp(FlightSpeed, 520.f, 2400.f);
+
+            const FReedWind Wind = AReedClearing::WindAt(GetActorLocation());
+            bool bDrafting = false;
+            const FVector MyLoc = GetActorLocation();
+            const FVector MyFwd = AimRot.Vector().GetSafeNormal();
+            const float DraftCos = FMath::Cos(FMath::DegreesToRadians(35.f));
+            if (UWorld* World = GetWorld())
+            {
+                for (TActorIterator<AReedPlayer> It(World); It; ++It)
+                {
+                    if (*It == this || !It->MountedWyrm) continue;
+                    const FVector Delta = It->GetActorLocation() - MyLoc;
+                    const double Dist = Delta.Size();
+                    if (Dist >= 150.0 && Dist <= 900.0 &&
+                        FVector::DotProduct(Delta / Dist, MyFwd) >= DraftCos)
+                    {
+                        bDrafting = true;
+                        break;
+                    }
+                }
+            }
+
+            const FVector DesiredVel = MyFwd * FlightSpeed + Wind.LiftVelocity +
+                (bDrafting ? MyFwd * 120.f : FVector::ZeroVector) +
+                ((FlightSpeed < 580.f && !Wind.bInThermal && !Wind.bInRidgeLift)
+                    ? FVector(0.0, 0.0, -140.0)
+                    : FVector::ZeroVector);
+
+            if (Move)
+            {
+                Move->MaxFlySpeed = 2600.f;
+                Move->MaxAcceleration = 4096.f;
+                Move->BrakingDecelerationFlying = 250.f;
+                FVector Vel = Move->Velocity;
+                Vel.X = FMath::FInterpTo(Vel.X, DesiredVel.X, DeltaSeconds, 6.0f);
+                Vel.Y = FMath::FInterpTo(Vel.Y, DesiredVel.Y, DeltaSeconds, 6.0f);
+                // Let upward Wingbeat impulses crest naturally instead of snapping to level pitch.
+                const float ZInterp = (Vel.Z > DesiredVel.Z && PitchRad > -0.175f) ? 1.2f : 6.0f;
+                Vel.Z = FMath::FInterpTo(Vel.Z, DesiredVel.Z, DeltaSeconds, ZInterp);
+                Move->Velocity = Vel;
+            }
+
+            const float NewYaw = FMath::FixedTurn(GetActorRotation().Yaw, AimRot.Yaw, 200.f * DeltaSeconds);
+            SetActorRotation(FRotator(0.f, NewYaw, 0.f));
+
+            bTailwind = FlightSpeed >= 1350.f;
+            const float Regen = (bTailwind ? 0.35f : 0.08f) +
+                ((Wind.bInThermal || Wind.bInRidgeLift) ? 0.55f : 0.f) +
+                (bDrafting ? 0.35f : 0.f);
+            Vigor = FMath::Clamp(Vigor + Regen * DeltaSeconds, 0.f, 3.f);
+            BankAngle = FMath::FInterpTo(BankAngle, FMath::Clamp(YawDeltaRate * -0.45f, -38.f, 38.f), DeltaSeconds, 8.f);
+
+            if (bNearGroundWhileMounted && DesiredVel.Z < -50.f)
+            {
+                FlightSpeed = 0.f;
+                bTailwind = false;
+                if (Move) Move->Velocity = FVector::ZeroVector;
+            }
+        }
+
+        WingbeatVisualTimer = FMath::Max(0.f, WingbeatVisualTimer - DeltaSeconds);
+    }
+    else if (HasAuthority() || IsLocallyControlled())
+    {
+        bHasLastAimYaw = false;
         if (UCharacterMovementComponent* Move = GetCharacterMovement())
         {
             switch (AReedClearing::SurfaceAt(GetWorld(), GetActorLocation()))
@@ -288,6 +484,9 @@ void AReedPlayer::Tick(float DeltaSeconds)
             }
         }
     }
+
+    UpdateFlightOverlay();
+
     APlayerController* PC = GetController<APlayerController>();
     if (!PC || !PC->IsLocalController()) return;
 
@@ -306,8 +505,18 @@ void AReedPlayer::Tick(float DeltaSeconds)
         : (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
     Forward = FMath::Clamp(Forward + ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY)), -1.f, 1.f);
     Right = FMath::Clamp(Right + ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX)), -1.f, 1.f);
-    if (Forward != 0.f) AddMovementInput(GetActorForwardVector(), Forward);
-    if (Right != 0.f) AddMovementInput(GetActorRightVector(), Right);
+
+    const float Scale = GetDefault<UInputSettings>()->bEnableLegacyInputScales ? 2.5f : 1.0f;
+    const bool bAirborneFlight = MountedWyrm != nullptr && !bNearGroundWhileMounted && FlightSpeed >= 200.f;
+    if (bAirborneFlight)
+    {
+        if (Right != 0.f) AddControllerYawInput(Right * (75.f / Scale) * DeltaSeconds);
+    }
+    else
+    {
+        if (Forward != 0.f) AddMovementInput(GetActorForwardVector(), Forward);
+        if (Right != 0.f) AddMovementInput(GetActorRightVector(), Right);
+    }
 
     float YawInput = ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX));
     float PitchInput = ApplyDeadzone(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY));
@@ -318,7 +527,6 @@ void AReedPlayer::Tick(float DeltaSeconds)
     }
     YawInput = FMath::Clamp(YawInput, -1.f, 1.f);
     PitchInput = FMath::Clamp(PitchInput, -1.f, 1.f);
-    const float Scale = GetDefault<UInputSettings>()->bEnableLegacyInputScales ? 2.5f : 1.0f;
     if (YawInput != 0.f) AddControllerYawInput(YawInput * (130.f / Scale) * DeltaSeconds);
     if (PitchInput != 0.f) LookUp(PitchInput * (85.f / Scale) * DeltaSeconds);
 
@@ -329,7 +537,10 @@ void AReedPlayer::Tick(float DeltaSeconds)
         if (ToTarget.Size2D() > 65.0)
         {
             const FVector Dir = FVector(ToTarget.X, ToTarget.Y, 0.0).GetSafeNormal();
-            AddMovementInput(Dir, 1.f);
+            if (!bAirborneFlight)
+            {
+                AddMovementInput(Dir, 1.f);
+            }
             const FRotator CurrentRot = PC->GetControlRotation();
             const float NewYaw = FMath::FixedTurn(CurrentRot.Yaw, Dir.Rotation().Yaw, 360.f * DeltaSeconds);
             PC->SetControlRotation(FRotator(CurrentRot.Pitch, NewYaw, CurrentRot.Roll));
@@ -368,6 +579,125 @@ void AReedPlayer::Retrieve() { ServerPlay(EReedIntent::Retrieve); }
 void AReedPlayer::ThrowBall() { ServerPlay(EReedIntent::Throw); }
 void AReedPlayer::Kick() { ServerPlay(EReedIntent::Kick); }
 void AReedPlayer::ToggleMat() { ServerPlay(EReedIntent::Mat); }
+void AReedPlayer::ToggleMount() { ServerPlay(EReedIntent::Mount); }
+
+void AReedPlayer::JumpOrWingbeatPressed()
+{
+    if (MountedWyrm)
+    {
+        Wingbeat();
+    }
+    else
+    {
+        Jump();
+    }
+}
+
+void AReedPlayer::JumpOrWingbeatReleased()
+{
+    if (!MountedWyrm)
+    {
+        StopJumping();
+    }
+}
+
+void AReedPlayer::KickOrGustSurge()
+{
+    if (MountedWyrm)
+    {
+        GustSurge();
+    }
+    else
+    {
+        Kick();
+    }
+}
+
+void AReedPlayer::ThrowOrGustSurge()
+{
+    if (MountedWyrm)
+    {
+        GustSurge();
+    }
+    else
+    {
+        ThrowBall();
+    }
+}
+
+void AReedPlayer::Wingbeat()
+{
+    if (!MountedWyrm) return;
+    if (GetNetMode() == NM_Client && IsLocallyControlled())
+    {
+        ApplyFlightAction(EReedFlightAction::Wingbeat);
+    }
+    ServerFlightAction(EReedFlightAction::Wingbeat);
+}
+
+void AReedPlayer::GustSurge()
+{
+    if (!MountedWyrm) return;
+    if (GetNetMode() == NM_Client && IsLocallyControlled())
+    {
+        ApplyFlightAction(EReedFlightAction::GustSurge);
+    }
+    ServerFlightAction(EReedFlightAction::GustSurge);
+}
+
+void AReedPlayer::ApplyFlightAction(EReedFlightAction Action)
+{
+    if (!MountedWyrm) return;
+    UCharacterMovementComponent* Move = GetCharacterMovement();
+    const FRotator AimRot = Controller ? Controller->GetControlRotation() : GetActorRotation();
+    const FVector AimDir = AimRot.Vector().GetSafeNormal();
+    FVector Aim2D(AimDir.X, AimDir.Y, 0.0);
+    Aim2D = Aim2D.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : Aim2D.GetSafeNormal();
+
+    if (Action == EReedFlightAction::Wingbeat)
+    {
+        if (Vigor < 1.f) return;
+        Vigor = FMath::Max(0.f, Vigor - 1.f);
+        WingbeatVisualTimer = 0.45f;
+        if (FlightSpeed < 200.f)
+        {
+            FlightSpeed = 1050.f;
+            if (Move)
+            {
+                Move->SetMovementMode(MOVE_Flying);
+                Move->Velocity = FVector(Aim2D.X * 1050.f, Aim2D.Y * 1050.f, 680.f);
+            }
+        }
+        else
+        {
+            FlightSpeed = FMath::Max(FlightSpeed, 920.f);
+            if (Move)
+            {
+                Move->Velocity.Z = FMath::Max(Move->Velocity.Z + 480.f, 480.f);
+            }
+        }
+    }
+    else if (Action == EReedFlightAction::GustSurge)
+    {
+        if (Vigor < 1.f) return;
+        Vigor = FMath::Max(0.f, Vigor - 1.f);
+        WingbeatVisualTimer = 0.35f;
+        FlightSpeed = FMath::Clamp(FMath::Max(FlightSpeed, 1050.f) + 650.f, 1550.f, 2400.f);
+        bTailwind = FlightSpeed >= 1350.f;
+        if (Move)
+        {
+            Move->SetMovementMode(MOVE_Flying);
+            Move->Velocity = AimDir * FlightSpeed;
+        }
+    }
+}
+
+void AReedPlayer::ServerFlightAction_Implementation(EReedFlightAction Action)
+{
+    if (!MountedWyrm) return;
+    ApplyFlightAction(Action);
+    ForceNetUpdate();
+}
 
 void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
 {
@@ -376,8 +706,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
     if (!Mode || !Slot || Now < NextPlayAt) return;
 
     TActorIterator<AReedBall> Balls(GetWorld());
-    if (!Balls) return;
-    AReedBall* Ball = *Balls;
+    AReedBall* Ball = Balls ? *Balls : nullptr;
 
     AReedMat* HeldMat = nullptr;
     for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
@@ -388,6 +717,53 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             break;
         }
     }
+
+    if (Intent == EReedIntent::Mount)
+    {
+        if (MountedWyrm)
+        {
+            DismountWyrm();
+            NextPlayAt = Now + .25;
+            return;
+        }
+        if ((Ball && Ball->GetHolder() == this) || HeldMat != nullptr)
+        {
+            return;
+        }
+        AReedWyrm* NearestWyrm = nullptr;
+        double BestDist = 320.0;
+        for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
+        {
+            if (It->GetRider()) continue;
+            const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
+            if (Dist <= BestDist)
+            {
+                BestDist = Dist;
+                NearestWyrm = *It;
+            }
+        }
+        if (NearestWyrm && NearestWyrm->TryMount(this))
+        {
+            MountedWyrm = NearestWyrm;
+            FlightSpeed = 0.f;
+            Vigor = FMath::Max(Vigor, 2.f);
+            bTailwind = false;
+            BankAngle = 0.f;
+            WingbeatVisualTimer = 0.f;
+            bHasLastAimYaw = false;
+            bUseControllerRotationYaw = false;
+            if (UCharacterMovementComponent* Move = GetCharacterMovement())
+            {
+                Move->SetMovementMode(MOVE_Flying);
+            }
+            bHasFlightOverlayState = false;
+            NextPlayAt = Now + .25;
+            ForceNetUpdate();
+        }
+        return;
+    }
+
+    if (MountedWyrm || !Ball) return;
 
     if (Intent == EReedIntent::Mat)
     {
@@ -493,6 +869,182 @@ void AReedPlayer::SmokeStep()
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
+    }
+
+    if (Scenario == TEXT("windriding"))
+    {
+        if (WindActionCooldown > 0) --WindActionCooldown;
+        const FVector WyrmHome(-220.0, -1100.0, 0.0);
+        const FVector ThermalCenter(-900.0, -1500.0, 0.0);
+
+        switch (SmokePhase)
+        {
+        case ESmokePhase::WaitPlayers:
+            SmokePhase = ESmokePhase::WindWalkWyrm;
+            PhaseTicks = 0;
+            WindActionCooldown = 0;
+            break;
+        case ESmokePhase::WindWalkWyrm:
+            if (MountedWyrm)
+            {
+                bHasSmokeMovePoint = false;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest wyrm-mounted"));
+                SmokePhase = ESmokePhase::WindLaunch;
+                PhaseTicks = 0;
+                WindActionCooldown = 0;
+            }
+            else
+            {
+                FVector WyrmPos = WyrmHome;
+                for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
+                {
+                    if (It->Slot == 1)
+                    {
+                        WyrmPos = It->GetActorLocation();
+                        break;
+                    }
+                }
+                bHasSmokeMovePoint = true;
+                SmokeMovePoint = WyrmPos;
+                if (FVector::Dist2D(GetActorLocation(), WyrmPos) <= 260.0 && (PhaseTicks % 3 == 0))
+                {
+                    ToggleMount();
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::WindLaunch:
+            bHasSmokeMovePoint = false;
+            if (GetActorLocation().Z >= 500.0)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest wyrm-launched"));
+                SmokePhase = ESmokePhase::WindDive;
+                PhaseTicks = 0;
+                WindActionCooldown = 0;
+            }
+            else
+            {
+                const FRotator Cur = PC->GetControlRotation();
+                PC->SetControlRotation(FRotator(18.f, Cur.Yaw, 0.f));
+                if (WindActionCooldown <= 0 && Vigor >= 1.f)
+                {
+                    Wingbeat();
+                    WindActionCooldown = 6;
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::WindDive:
+            bHasSmokeMovePoint = false;
+            if (FlightSpeed >= 1350.f && bTailwind)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest wyrm-tailwind"));
+                SmokePhase = ESmokePhase::WindThermal;
+                PhaseTicks = 0;
+                bInSmokeThermal = false;
+                ThermalStartZ = 0.0;
+                WindActionCooldown = 0;
+            }
+            else
+            {
+                const float DivePitch = GetActorLocation().Z < 450.0 ? -12.f : -42.f;
+                PC->SetControlRotation(FRotator(DivePitch, -90.f, 0.f));
+                if (GetActorLocation().Z < 450.0 && WindActionCooldown <= 0 && Vigor >= 1.f)
+                {
+                    Wingbeat();
+                    WindActionCooldown = 6;
+                }
+                else if (PhaseTicks >= 20 && WindActionCooldown <= 0 && Vigor >= 1.f)
+                {
+                    GustSurge();
+                    WindActionCooldown = 6;
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::WindThermal:
+        {
+            bHasSmokeMovePoint = false;
+            const FReedWind Wind = AReedClearing::WindAt(GetActorLocation());
+            const FVector ToCenter = ThermalCenter - GetActorLocation();
+            const double Dist2D = ToCenter.Size2D();
+            if (!bInSmokeThermal)
+            {
+                const float Pitch = GetActorLocation().Z < 300.0 ? 18.f
+                    : (GetActorLocation().Z > 1500.0 ? -15.f : 0.f);
+                PC->SetControlRotation(FRotator(Pitch, ToCenter.Rotation().Yaw, 0.f));
+                if (GetActorLocation().Z < 240.0 && WindActionCooldown <= 0 && Vigor >= 1.f)
+                {
+                    Wingbeat();
+                    WindActionCooldown = 6;
+                }
+                if (Wind.bInThermal)
+                {
+                    bInSmokeThermal = true;
+                    ThermalStartZ = GetActorLocation().Z;
+                }
+            }
+            else
+            {
+                const float TargetYaw = Dist2D > 160.0
+                    ? ToCenter.Rotation().Yaw
+                    : static_cast<float>(ToCenter.Rotation().Yaw + 85.0);
+                PC->SetControlRotation(FRotator(8.f, TargetYaw, 0.f));
+                if (GetActorLocation().Z - ThermalStartZ >= 120.0)
+                {
+                    UE_LOG(LogTemp, Display, TEXT("ReedTest wyrm-thermal-lift"));
+                    SmokePhase = ESmokePhase::WindSurge;
+                    PhaseTicks = 0;
+                    WindActionCooldown = 0;
+                }
+            }
+            ++PhaseTicks;
+            break;
+        }
+        case ESmokePhase::WindSurge:
+            bHasSmokeMovePoint = false;
+            if (FlightSpeed >= 1400.f)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest wyrm-gust-surge"));
+                SmokePhase = ESmokePhase::WindDismount;
+                PhaseTicks = 0;
+                WindActionCooldown = 0;
+            }
+            else
+            {
+                const FRotator Cur = PC->GetControlRotation();
+                PC->SetControlRotation(FRotator(0.f, Cur.Yaw, 0.f));
+                if (Vigor >= 1.f && WindActionCooldown <= 0)
+                {
+                    GustSurge();
+                    WindActionCooldown = 5;
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::WindDismount:
+            bHasSmokeMovePoint = false;
+            if (MountedWyrm)
+            {
+                if (WindActionCooldown <= 0)
+                {
+                    ToggleMount();
+                    WindActionCooldown = 4;
+                }
+            }
+            else if (!GetCharacterMovement()->IsFalling())
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest wyrm-dismounted"));
+                SmokePhase = ESmokePhase::Done;
+            }
+            ++PhaseTicks;
+            break;
+        default:
+            bHasSmokeMovePoint = false;
+            SmokeMoveTarget.Reset();
+            break;
+        }
+        return;
     }
 
     if (Scenario == TEXT("current-sense"))

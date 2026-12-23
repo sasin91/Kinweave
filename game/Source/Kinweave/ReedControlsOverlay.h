@@ -18,8 +18,10 @@ public:
 
     void Construct(const FArguments& InArgs);
     void SetPlayerSlot(int32 InPlayerSlot, bool bUseSplitScreenKeys = false);
+    void SetFlightStatus(bool bMounted, float Vigor, bool bTailwind, bool bUseSplitScreenKeys = false);
 
 private:
     TSharedPtr<STextBlock> TitleText;
     TSharedPtr<STextBlock> LineTexts[3];
+    TSharedPtr<STextBlock> FlightLine;
 };

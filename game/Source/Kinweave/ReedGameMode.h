@@ -8,7 +8,8 @@ class AReedBall;
 class AReedCreature;
 class AReedForage;
 class AReedMat;
-class SWidget;
+class AReedWyrm;
+class SReedControlsOverlay;
 class UReedBridge;
 class UReedGuestWindow;
 struct FInputKeyEventArgs;
@@ -32,6 +33,7 @@ public:
     void OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall);
     void SyncCreatureMemories();
     void ToggleControlsOverlay();
+    void UpdateFlightOverlay(int32 Slot, bool bMounted, float Vigor, bool bTailwind);
 
 private:
     bool RouteSplitScreenKey(FInputKeyEventArgs& EventArgs);
@@ -54,10 +56,13 @@ private:
     TObjectPtr<AReedCreature> Creatures[2];
 
     UPROPERTY()
+    TObjectPtr<AReedWyrm> Wyrms[2];
+
+    UPROPERTY()
     TObjectPtr<AActor> Starts[2];
 
     TWeakObjectPtr<AController> Seats[2];
-    TArray<TSharedPtr<SWidget>> ViewportOverlays;
+    TSharedPtr<SReedControlsOverlay> SlotOverlays[2];
     bool bOverlayVisible = true;
     bool bSplitScreenMode = false;
 };

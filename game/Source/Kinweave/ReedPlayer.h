@@ -5,8 +5,10 @@
 #include "ReedPlayer.generated.h"
 
 class AReedMat;
+class AReedWyrm;
 class SReedControlsOverlay;
 class UCameraComponent;
+class USpringArmComponent;
 class UStaticMeshComponent;
 
 UENUM()
@@ -15,7 +17,15 @@ enum class EReedIntent : uint8
     Retrieve,
     Throw,
     Kick,
-    Mat
+    Mat,
+    Mount
+};
+
+UENUM()
+enum class EReedFlightAction : uint8
+{
+    Wingbeat,
+    GustSurge
 };
 
 UCLASS()
@@ -28,6 +38,24 @@ public:
 
     UPROPERTY(ReplicatedUsing = OnRep_Slot, BlueprintReadOnly, Category = "Reedwake")
     int32 Slot = 0;
+
+    UPROPERTY(ReplicatedUsing = OnRep_MountedWyrm, BlueprintReadOnly, Category = "Windriding")
+    TObjectPtr<AReedWyrm> MountedWyrm;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
+    float FlightSpeed = 0.f;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
+    float Vigor = 3.f;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
+    bool bTailwind = false;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
+    float BankAngle = 0.f;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
+    float WingbeatVisualTimer = 0.f;
 
     void AssignSlot(int32 InSlot);
     virtual void UnPossessed() override;
@@ -44,6 +72,19 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Reedwake")
     void ToggleMat();
 
+    UFUNCTION(BlueprintCallable, Category = "Windriding")
+    void ToggleMount();
+
+    UFUNCTION(BlueprintCallable, Category = "Windriding")
+    void Wingbeat();
+
+    UFUNCTION(BlueprintCallable, Category = "Windriding")
+    void GustSurge();
+
+    bool IsMounted() const { return MountedWyrm != nullptr; }
+    float GetVigor() const { return Vigor; }
+    bool IsTailwind() const { return bTailwind; }
+
     UCameraComponent* GetViewCamera() const { return ViewCamera; }
 
 protected:
@@ -58,8 +99,25 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerPlay(EReedIntent Intent);
 
+    UFUNCTION(Server, Reliable)
+    void ServerFlightAction(EReedFlightAction Action);
+
     UFUNCTION()
     void OnRep_Slot();
+
+    UFUNCTION()
+    void OnRep_MountedWyrm();
+
+    void ApplyFlightAction(EReedFlightAction Action);
+    void DismountWyrm();
+    void UpdateFlightOverlay();
+    void JumpOrWingbeatPressed();
+    void JumpOrWingbeatReleased();
+    void KickOrGustSurge();
+    void ThrowOrGustSurge();
+
+    UPROPERTY()
+    TObjectPtr<USpringArmComponent> CameraArm;
 
     UPROPERTY()
     TObjectPtr<UCameraComponent> ViewCamera;
@@ -74,6 +132,12 @@ private:
     TSharedPtr<SReedControlsOverlay> ClientOverlay;
     bool bClientOverlayVisible = true;
     double NextPlayAt = 0;
+    float LastAimYaw = 0.f;
+    bool bHasLastAimYaw = false;
+    bool bHasFlightOverlayState = false;
+    bool bLastOverlayMounted = false;
+    int32 LastOverlayVigor = -1;
+    bool bLastOverlayTailwind = false;
 #if WITH_EDITOR
     enum class ESmokePhase : uint8
     {
@@ -103,6 +167,12 @@ private:
         CurrentUseWalkFord,
         CurrentUseGatherForage,
         CurrentUseWaitSurgeWarn,
+        WindWalkWyrm,
+        WindLaunch,
+        WindDive,
+        WindThermal,
+        WindSurge,
+        WindDismount,
         Done
     };
 
@@ -129,5 +199,8 @@ private:
     TWeakObjectPtr<AReedMat> PlacedMat;
     bool bSawShallows = false;
     double ShallowsStartY = 0.0;
+    double ThermalStartZ = 0.0;
+    bool bInSmokeThermal = false;
+    int32 WindActionCooldown = 0;
 #endif
 };

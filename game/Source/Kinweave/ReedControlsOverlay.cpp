@@ -50,6 +50,15 @@ void SReedControlsOverlay::Construct(const FArguments& InArgs)
                     .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 10))
                     .ColorAndOpacity(FLinearColor(0.95f, 0.92f, 0.85f))
                 ]
+                + SVerticalBox::Slot()
+                .AutoHeight()
+                .Padding(FMargin(0.f, 3.f, 0.f, 0.f))
+                [
+                    SAssignNew(FlightLine, STextBlock)
+                    .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10))
+                    .ColorAndOpacity(FLinearColor(0.95f, 0.92f, 0.85f))
+                    .Visibility(EVisibility::Collapsed)
+                ]
             ]
         ]
     ];
@@ -85,7 +94,32 @@ void SReedControlsOverlay::SetPlayerSlot(int32 InPlayerSlot, bool bUseSplitScree
     {
         LineTexts[2]->SetText(FText::FromString(
             bAltKeys
-                ? TEXT("H Rush Mat \u00b7 F1 Hide Controls")
-                : TEXT("F Rush Mat \u00b7 F1 Hide Controls")));
+                ? TEXT("H Mat \u00b7 N Wyrm \u00b7 F1 Hide Controls")
+                : TEXT("F Mat \u00b7 G Wyrm \u00b7 F1 Hide Controls")));
     }
+}
+
+void SReedControlsOverlay::SetFlightStatus(bool bMounted, float Vigor, bool bTailwind, bool bUseSplitScreenKeys)
+{
+    if (!FlightLine.IsValid())
+    {
+        return;
+    }
+    if (!bMounted)
+    {
+        FlightLine->SetVisibility(EVisibility::Collapsed);
+        return;
+    }
+    const int32 VigorCharges = FMath::Clamp(FMath::FloorToInt(Vigor + 0.001f), 0, 3);
+    FString Text = bUseSplitScreenKeys
+        ? FString::Printf(TEXT("RShift Wingbeat \u00b7 RCtrl Gust Surge \u00b7 N Dismount  |  Vigor %d/3"), VigorCharges)
+        : FString::Printf(TEXT("Space Wingbeat \u00b7 Shift/RMB Gust Surge \u00b7 G Dismount  |  Vigor %d/3"), VigorCharges);
+    if (bTailwind)
+    {
+        Text += TEXT(" \u00b7 Tailwind");
+    }
+    FlightLine->SetText(FText::FromString(Text));
+    FlightLine->SetColorAndOpacity(
+        bTailwind ? FLinearColor(1.0f, 0.84f, 0.42f) : FLinearColor(0.95f, 0.92f, 0.85f));
+    FlightLine->SetVisibility(EVisibility::HitTestInvisible);
 }

@@ -284,6 +284,14 @@ void UReedGuestWindow::SetOverlayVisible(bool bVisible)
     }
 }
 
+void UReedGuestWindow::SetFlightStatus(bool bMounted, float Vigor, bool bTailwind)
+{
+    if (OverlayWidget.IsValid())
+    {
+        OverlayWidget->SetFlightStatus(bMounted, Vigor, bTailwind, false);
+    }
+}
+
 void UReedGuestWindow::Close()
 {
     if (bIsClosing)

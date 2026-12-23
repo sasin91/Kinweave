@@ -17,14 +17,19 @@ AReedClearing::AReedClearing()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Clearing")));
     UBoxComponent* Ground = CreateDefaultSubobject<UBoxComponent>(TEXT("Ground"));
     Ground->SetupAttachment(RootComponent);
-    Ground->InitBoxExtent(FVector(2800, 2800, 25));
+    Ground->InitBoxExtent(FVector(8500, 8500, 25));
     Ground->SetRelativeLocation(FVector(0, 0, -25));
     Ground->SetCollisionProfileName(TEXT("BlockAll"));
 
     // A low bank keeps the partners in the clearing without blocking throws above it.
     // Push the eastern arc outward behind the shallow river and far shore.
+    // Leave Side 18 (Yaw 270, North / -Y) open for the northern Launch Cliff ramp.
     for (int32 Side = 0; Side < 24; ++Side)
     {
+        if (Side == 18)
+        {
+            continue;
+        }
         const FRotator Turn(0, 15.f * Side, 0);
         const FVector Out = Turn.Vector();
         const bool bEasternArc = Out.X > 0.55;
@@ -48,6 +53,56 @@ AReedClearing::AReedClearing()
         Connector->SetRelativeLocationAndRotation(Turn.Vector() * 2100.0 + FVector(0, 0, 65), Turn);
         Connector->SetCollisionProfileName(TEXT("BlockAll"));
     }
+
+    // Walkable Northern Launch Ramp rising from the north clearing gate (-Y = -1700, Z ~ 0)
+    // up to the Launch Cliff plateau (-Y = -3200, top Z ~ 900).
+    UBoxComponent* LaunchRamp = CreateDefaultSubobject<UBoxComponent>(TEXT("LaunchRamp"));
+    LaunchRamp->SetupAttachment(RootComponent);
+    LaunchRamp->InitBoxExtent(FVector(875, 280, 25));
+    LaunchRamp->SetRelativeLocationAndRotation(FVector(0, -2450, 425), FRotator(31.f, -90.f, 0.f));
+    LaunchRamp->SetCollisionProfileName(TEXT("BlockAll"));
+
+    // Walkable Launch Cliff Plateau (top surface at Z = 900, X in [-700, 700], Y in [-4150, -3150]).
+    UBoxComponent* LaunchCliff = CreateDefaultSubobject<UBoxComponent>(TEXT("LaunchCliff"));
+    LaunchCliff->SetupAttachment(RootComponent);
+    LaunchCliff->InitBoxExtent(FVector(700, 500, 450));
+    LaunchCliff->SetRelativeLocation(FVector(0, -3650, 450));
+    LaunchCliff->SetCollisionProfileName(TEXT("BlockAll"));
+}
+
+FReedWind AReedClearing::WindAt(const FVector& Location)
+{
+    FReedWind Wind;
+    auto CheckThermal = [&](double CX, double CY, double Radius, double MinZ, double MaxZ, double LiftZ)
+    {
+        if (Location.Z < MinZ || Location.Z > MaxZ)
+        {
+            return;
+        }
+        const double DX = Location.X - CX;
+        const double DY = Location.Y - CY;
+        if (DX * DX + DY * DY <= Radius * Radius)
+        {
+            Wind.bInThermal = true;
+            Wind.LiftVelocity.Z = FMath::Max(Wind.LiftVelocity.Z, LiftZ);
+        }
+    };
+
+    // Thermal 1 (Clearing), Thermal 2 (River), Thermal 3 (Fjord).
+    CheckThermal(-900.0, -1500.0, 480.0, 100.0, 2600.0, 520.0);
+    CheckThermal(1650.0, -900.0, 480.0, 100.0, 2800.0, 560.0);
+    CheckThermal(900.0, -3400.0, 520.0, 100.0, 3000.0, 580.0);
+
+    // Ridge-lift band along the north cliff face.
+    if (Location.X >= -1600.0 && Location.X <= 1600.0
+        && Location.Y >= -3200.0 && Location.Y <= -2100.0
+        && Location.Z >= 300.0 && Location.Z <= 1600.0)
+    {
+        Wind.bInRidgeLift = true;
+        Wind.LiftVelocity.Z = FMath::Max(Wind.LiftVelocity.Z, 320.0);
+    }
+
+    return Wind;
 }
 
 bool AReedClearing::IsFord(const FVector& Location)
@@ -117,11 +172,17 @@ void AReedClearing::BeginPlay()
     Mist->RegisterComponent();
 
     using ReedShapes::Part;
+    // Outer valley floor beneath the clearing meadow to frame high-altitude views.
+    Part(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -28), FVector(165, 165, .5), FLinearColor(.12f,.24f,.15f));
     Part(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -26), FVector(79, 79, .5), FLinearColor(.18f,.34f,.15f));
     Part(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -10), FVector(35, 35, .2), FLinearColor(.22f,.39f,.13f));
     FRandomStream Seeds(614);
     for (int32 Side = 0; Side < 24; ++Side)
     {
+        if (Side == 18)
+        {
+            continue;
+        }
         const FRotator Turn(0, 15.f * Side, 0);
         const FVector Out = Turn.Vector();
         const FVector Across = Turn.RotateVector(FVector::RightVector);
@@ -261,5 +322,145 @@ void AReedClearing::BeginPlay()
             FVector(RiverSeeds.FRandRange(0.9, 1.8), RiverSeeds.FRandRange(1.2, 2.5), 0.012),
             FLinearColor(.38f, .49f, .17f),
             FRotator(0, RiverSeeds.FRandRange(-25, 25), 0));
+    }
+
+    // Northern Launch Ramp slab matching LaunchRamp collision box exactly.
+    Part(this, RootComponent, TEXT("Cube"), FVector(0, -2450, 425),
+        FVector(17.5, 5.6, 0.5), FLinearColor(.36f, .34f, .30f), FRotator(31.f, -90.f, 0.f));
+    // Soft stone apron guiding the eye north from the clearing edge to the ramp foot.
+    Part(this, RootComponent, TEXT("Cube"), FVector(0, -1580, 0.35),
+        FVector(5.2, 3.2, 0.015), FLinearColor(.38f, .35f, .28f));
+
+    // Launch Cliff Plateau rock block and mossy overlook cap (top at Z = 900).
+    Part(this, RootComponent, TEXT("Cube"), FVector(0, -3650, 450),
+        FVector(14.0, 10.0, 9.0), FLinearColor(.27f, .30f, .29f));
+    Part(this, RootComponent, TEXT("Cube"), FVector(0, -3650, 899.0),
+        FVector(13.8, 9.8, 0.04), FLinearColor(.24f, .40f, .17f));
+    // Flank buttresses anchoring the cliff visually into the fjord basin (kept below Z = 885).
+    Part(this, RootComponent, TEXT("Cube"), FVector(-760, -3620, 320),
+        FVector(3.4, 7.6, 6.4), FLinearColor(.22f, .26f, .27f), FRotator(0.f, 12.f, 0.f));
+    Part(this, RootComponent, TEXT("Cube"), FVector(780, -3600, 350),
+        FVector(3.6, 7.2, 7.0), FLinearColor(.23f, .27f, .28f), FRotator(0.f, -10.f, 0.f));
+    Part(this, RootComponent, TEXT("Cube"), FVector(40, -4220, 290),
+        FVector(10.5, 3.8, 5.8), FLinearColor(.21f, .25f, .26f));
+
+    // Two warm woven launch pennants/poles flanking the cliff overlook at (+-280, -3180, 900).
+    for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
+    {
+        const double PX = SideIdx == 0 ? -280.0 : 280.0;
+        const FLinearColor BannerColor = SideIdx == 0
+            ? FLinearColor(.86f, .47f, .12f)
+            : FLinearColor(.82f, .68f, .28f);
+        Part(this, RootComponent, TEXT("Cylinder"), FVector(PX, -3180.0, 1030.0),
+            FVector(0.11, 0.11, 2.60), FLinearColor(.24f, .15f, .09f));
+        Part(this, RootComponent, TEXT("Cube"), FVector(PX, -3238.0, 1135.0),
+            FVector(0.05, 1.15, 0.34), BannerColor, FRotator(-4.f, 0.f, 0.f));
+        Part(this, RootComponent, TEXT("Sphere"), FVector(PX, -3180.0, 1166.0),
+            FVector(0.18, 0.18, 0.18), FLinearColor(.88f, .72f, .34f));
+    }
+
+    // Extended northern fjord water sheet beyond the cliff base (X in [-7000, 7000], Y in [-8200, -2800]).
+    Part(this, RootComponent, TEXT("Cube"), FVector(0, -5500, 1.5),
+        FVector(140.0, 54.0, 0.03), FLinearColor(.10f, .29f, .38f));
+
+    // Three thermals: stacked open pale mist rings ascending from Z = 250 to 2400.
+    struct FThermalVisual
+    {
+        double X;
+        double Y;
+        double Radius;
+    };
+    const FThermalVisual ThermalVisuals[] = {
+        { -900.0, -1500.0, 480.0 },
+        { 1650.0, -900.0, 480.0 },
+        { 900.0, -3400.0, 520.0 },
+    };
+    for (int32 TIdx = 0; TIdx < 3; ++TIdx)
+    {
+        const FThermalVisual& Thermal = ThermalVisuals[TIdx];
+        for (int32 Ring = 0; Ring < 6; ++Ring)
+        {
+            const double Z = 250.0 + Ring * 430.0;
+            const double RingRadius = Thermal.Radius * (0.94 + Ring * 0.018);
+            const FLinearColor MistColor = (Ring % 2 == 0)
+                ? FLinearColor(.78f, .92f, .97f)
+                : FLinearColor(.89f, .96f, .99f);
+            constexpr int32 Segments = 12;
+            const double ArcScaleY = (2.0 * PI * RingRadius / Segments) * 0.72 / 100.0;
+            for (int32 Seg = 0; Seg < Segments; ++Seg)
+            {
+                const float AngleDeg = Seg * (360.f / Segments) + Ring * 14.f;
+                const FRotator Rot(0.f, AngleDeg, 0.f);
+                const FVector Offset = Rot.Vector() * RingRadius;
+                Part(this, RootComponent, TEXT("Cube"),
+                    FVector(Thermal.X + Offset.X, Thermal.Y + Offset.Y, Z),
+                    FVector(0.16, ArcScaleY, 0.14), MistColor, Rot);
+            }
+        }
+    }
+
+    // Ridge-lift band: subtle pale horizontal wind-ribbon strips along Y = -2550, Z = 750..1200.
+    const double RibbonHeights[] = { 750.0, 960.0, 1180.0 };
+    for (int32 Row = 0; Row < 3; ++Row)
+    {
+        for (int32 Col = -2; Col <= 2; ++Col)
+        {
+            const double RX = Col * 580.0 + (Row % 2 == 0 ? -90.0 : 90.0);
+            const double RY = -2550.0 + ((Col + Row) % 2 == 0 ? -95.0 : 75.0);
+            const double RZ = RibbonHeights[Row] + (Col % 2 == 0 ? 0.0 : 35.0);
+            Part(this, RootComponent, TEXT("Cube"), FVector(RX, RY, RZ),
+                FVector(3.2, 0.12, 0.08),
+                Row == 1 ? FLinearColor(.86f, .94f, .98f) : FLinearColor(.75f, .89f, .95f),
+                FRotator(0.f, Col * 4.f, 0.f));
+        }
+    }
+
+    // Rocky spires and sea-stacks framing the wider fjord valley flight circuit.
+    const FVector Spires[] = {
+        FVector(-3200, -4900, 0),
+        FVector(-5100, -3700, 0),
+        FVector(-4700, -1350, 0),
+        FVector(3250, -5200, 0),
+        FVector(5000, -3500, 0),
+        FVector(5200, -900, 0),
+        FVector(-1200, -6300, 0),
+        FVector(2100, -6400, 0),
+        FVector(4300, 2700, 0),
+        FVector(-4500, 2400, 0),
+    };
+    FRandomStream FjordSeeds(409);
+    for (const FVector& Base : Spires)
+    {
+        const float SpireHeight = FjordSeeds.FRandRange(950.f, 2100.f);
+        const float SpireWidth = FjordSeeds.FRandRange(4.8f, 8.2f);
+        Part(this, RootComponent, TEXT("Cylinder"), Base + FVector(0, 0, SpireHeight * 0.5f),
+            FVector(SpireWidth, SpireWidth * 0.85f, SpireHeight / 100.f),
+            FLinearColor(.20f, .25f, .28f), FRotator(0.f, FjordSeeds.FRandRange(0.f, 180.f), 0.f));
+        Part(this, RootComponent, TEXT("Sphere"), Base + FVector(0, 0, SpireHeight),
+            FVector(SpireWidth * 0.95f, SpireWidth * 0.82f, FjordSeeds.FRandRange(2.4f, 4.5f)),
+            FLinearColor(.17f, .31f, .22f));
+    }
+
+    // High soft cloud puffs framing the valley horizon (Z = 2200..3000).
+    const FVector Clouds[] = {
+        FVector(-2600, -4200, 2450),
+        FVector(2400, -4700, 2650),
+        FVector(-4800, -1800, 2350),
+        FVector(4600, -2100, 2750),
+        FVector(-400, -6100, 2850),
+        FVector(3400, 1200, 2550),
+        FVector(-3800, 1400, 2400),
+        FVector(600, 3600, 2900),
+    };
+    for (const FVector& CloudCenter : Clouds)
+    {
+        const float ScaleX = FjordSeeds.FRandRange(10.0f, 17.0f);
+        const float ScaleY = FjordSeeds.FRandRange(6.5f, 11.0f);
+        Part(this, RootComponent, TEXT("Sphere"), CloudCenter,
+            FVector(ScaleX, ScaleY, FjordSeeds.FRandRange(2.0f, 3.4f)),
+            FLinearColor(.91f, .93f, .95f));
+        Part(this, RootComponent, TEXT("Sphere"), CloudCenter + FVector(280.f, 140.f, 95.f),
+            FVector(ScaleX * 0.62f, ScaleY * 0.68f, FjordSeeds.FRandRange(1.6f, 2.6f)),
+            FLinearColor(.95f, .96f, .97f));
     }
 }

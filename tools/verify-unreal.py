@@ -559,6 +559,36 @@ def test_current_m4():
             print("Reedwake current M4 smoke test passed", flush=True)
 
 
+def test_windriding():
+    """Suite 8: procedural wyrm flight loop with launch, tailwind, thermal lift, gust surge and dismount."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="windriding-rust-0")
+            rust_port = read_rust_port(rust)
+            host, address = session.server(0, rust_port, name="windriding-server-0")
+            rider = session.client(address, "windrider", "windriding")
+            for marker in (
+                "ReedTest wyrm-mounted",
+                "ReedTest wyrm-launched",
+                "ReedTest wyrm-tailwind",
+                "ReedTest wyrm-thermal-lift",
+                "ReedTest wyrm-gust-surge",
+                "ReedTest wyrm-dismounted",
+            ):
+                wait_for(rider, marker, timeout=60)
+
+            assert_no_skipped_saves(host[1])
+            for peer in (rider, host):
+                stop(peer[0])
+
+            save = read_save(world)
+            assert save is None or save["revision"] == 0, (
+                f"Expected no durable Rust writes during windriding, got revision {None if save is None else save['revision']}"
+            )
+            print("Reedwake windriding smoke test passed", flush=True)
+
+
 def main():
     suites = {
         "persistence": test_persistence,
@@ -568,6 +598,7 @@ def main():
         "pip_tap": test_pip_tap,
         "clearing_m3": test_clearing_m3,
         "current_m4": test_current_m4,
+        "windriding": test_windriding,
     }
     requested = sys.argv[1:] or list(suites)
     unknown = [name for name in requested if name not in suites]
