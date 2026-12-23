@@ -23,6 +23,9 @@ public:
     AReedClearing();
 
     static EReedSurface SurfaceAt(UWorld* World, const FVector& Location);
+    static bool IsFord(const FVector& Location);
+    static bool IsSurgeWarning(double TimeSeconds);
+    static bool IsSurgeActive(double TimeSeconds);
 
 protected:
     virtual void BeginPlay() override;

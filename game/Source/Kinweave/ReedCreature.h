@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "ReedCreature.generated.h"
 
+class AReedForage;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -14,7 +15,9 @@ class KINWEAVE_API AReedCreature : public AActor
 public:
     AReedCreature();
     void Initialize(int32 InSlot);
-    FString React(const FString& Action, AActor* Ball, bool bHasInspected, AActor* InReturnTarget = nullptr);
+    void SetCurrentSense(bool bInHasCurrentSense);
+    FString React(const FString& Action, AActor* Ball, bool bHasInspected,
+        AActor* InReturnTarget = nullptr, bool bInShallows = false, bool bAlreadySensedCurrent = false);
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -26,6 +29,9 @@ public:
 
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Companion")
     TObjectPtr<AActor> Target;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Companion")
+    bool bHasCurrentSense = false;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Companion", meta=(ClampMin="0"))
     float ChaseSpeed = 620.f;
@@ -47,6 +53,7 @@ private:
     void OnRep_Slot();
 
     void BuildShape();
+    void ClearSpottedForage();
     void Move(float DeltaSeconds);
     void Pose(float DeltaSeconds);
 
@@ -58,6 +65,7 @@ private:
 
     FVector Home = FVector::ZeroVector;
     TWeakObjectPtr<AActor> ReturnTarget;
+    TWeakObjectPtr<AReedForage> SpottedForage;
     float Remaining = 0.f;
     float CrouchRemaining = 0.f;
     float Phase = 0.f;

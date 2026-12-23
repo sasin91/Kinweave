@@ -35,6 +35,36 @@ AReedClearing::AReedClearing()
         Bank->SetRelativeLocationAndRotation(Out * (bEasternArc ? 2350.0 : 1850.0) + FVector(0, 0, 65), Turn);
         Bank->SetCollisionProfileName(TEXT("BlockAll"));
     }
+
+    // Close the NE and SE radial step gaps between the 1850 cm and 2350 cm banks.
+    const float GapAngles[] = { 52.5f, 307.5f };
+    for (int32 GapIdx = 0; GapIdx < 2; ++GapIdx)
+    {
+        const FRotator Turn(0.f, GapAngles[GapIdx], 0.f);
+        const FName Name(*FString::Printf(TEXT("BankConnector%d"), GapIdx));
+        UBoxComponent* Connector = CreateDefaultSubobject<UBoxComponent>(Name);
+        Connector->SetupAttachment(RootComponent);
+        Connector->InitBoxExtent(FVector(280, 45, 75));
+        Connector->SetRelativeLocationAndRotation(Turn.Vector() * 2100.0 + FVector(0, 0, 65), Turn);
+        Connector->SetCollisionProfileName(TEXT("BlockAll"));
+    }
+}
+
+bool AReedClearing::IsFord(const FVector& Location)
+{
+    return Location.X >= 1380.0 && Location.X <= 1980.0 && FMath::Abs(Location.Y) <= 140.0;
+}
+
+bool AReedClearing::IsSurgeWarning(double TimeSeconds)
+{
+    const double Phase = FMath::Fmod(FMath::Max(0.0, TimeSeconds), 10.0);
+    return Phase >= 6.0 && Phase < 7.5;
+}
+
+bool AReedClearing::IsSurgeActive(double TimeSeconds)
+{
+    const double Phase = FMath::Fmod(FMath::Max(0.0, TimeSeconds), 10.0);
+    return Phase >= 7.5;
 }
 
 EReedSurface AReedClearing::SurfaceAt(UWorld* World, const FVector& Location)
@@ -124,6 +154,15 @@ void AReedClearing::BeginPlay()
         }
     }
 
+    // Matching visual mounds for the NE and SE radial step connectors.
+    const float GapAngles[] = { 52.5f, 307.5f };
+    for (float Angle : GapAngles)
+    {
+        const FRotator Turn(0.f, Angle, 0.f);
+        Part(this, RootComponent, TEXT("Sphere"), Turn.Vector() * 2100.0,
+            FVector(7.2, 3.0, 3.2), FLinearColor(.2f, .37f, .18f), Turn);
+    }
+
     // Wet clay bank (X in [920, 1380], |Y| <= 950).
     FRandomStream RiverSeeds(881);
     Part(this, RootComponent, TEXT("Cube"), FVector(1150, 0, 0.25),
@@ -174,6 +213,20 @@ void AReedClearing::BeginPlay()
         Part(this, RootComponent, TEXT("Sphere"), FVector(SX, SY, 1.6),
             FVector(ScaleXY * 1.15f, ScaleXY, RiverSeeds.FRandRange(0.10f, 0.18f)),
             (Stone % 2) == 0 ? FLinearColor(.31f, .32f, .30f) : FLinearColor(.39f, .36f, .30f),
+            FRotator(0, RiverSeeds.FRandRange(0, 180), 0));
+    }
+
+    // Subtle pale gravel-shoal bar marking the calmer ford (X in [1380, 1980], |Y| <= 140).
+    Part(this, RootComponent, TEXT("Cube"), FVector(1680.0, 0.0, 3.5),
+        FVector(5.90, 2.70, 0.008), FLinearColor(.52f, .59f, .54f));
+    for (int32 Shoal = 0; Shoal < 10; ++Shoal)
+    {
+        const double GX = RiverSeeds.FRandRange(1410, 1950);
+        const double GY = RiverSeeds.FRandRange(-125, 125);
+        const float GScale = RiverSeeds.FRandRange(0.24f, 0.52f);
+        Part(this, RootComponent, TEXT("Cylinder"), FVector(GX, GY, 3.5),
+            FVector(GScale * 1.2f, GScale, 0.01f),
+            (Shoal % 2) == 0 ? FLinearColor(.62f, .64f, .56f) : FLinearColor(.55f, .60f, .52f),
             FRotator(0, RiverSeeds.FRandRange(0, 180), 0));
     }
 

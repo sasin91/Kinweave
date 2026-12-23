@@ -158,7 +158,29 @@ async function verify() {
     assert.deepEqual(sessions[0].snapshot, recovered.snapshot);
     assert.equal(await upgradeStatus(), 503);
     await stop('SIGTERM');
-    console.log('Passed concurrent play, rejection, retries, reconnection, crash and write recovery, session cap and shutdown.');
+
+    await start();
+    const sense = await connect();
+    const { next } = sense.snapshot;
+    const pipSense = { player: 'p1', creature: 'pip', action: 'throw', response: 'sense_current' };
+    const pipSenseKick = { ...pipSense, action: 'kick' };
+    const pipSenseRetrieve = { ...pipSense, action: 'retrieve' };
+    const mossSenseRetrieve = { player: 'p2', creature: 'moss', action: 'retrieve', response: 'sense_current' };
+    checkAck(await sense.observe(next.p1, pipSense), 'p1', next.p1);
+    checkAck(await sense.observe(next.p1 + 1, pipSenseKick), 'p1', next.p1 + 1);
+    assert.equal((await sense.observe(next.p1 + 2, pipSenseRetrieve)).code, 'invalid_response');
+    checkAck(await sense.observe(next.p2, mossSenseRetrieve), 'p2', next.p2);
+    await checkEvents(sense, sense, 3);
+    assert.deepEqual(
+        sense.events.map(e => [e.play.creature, e.play.response, e.event.bond_changed, e.event.bond]),
+        [
+            ['pip', 'sense_current', true, 2],
+            ['pip', 'sense_current', false, 2],
+            ['moss', 'sense_current', true, 3],
+        ],
+    );
+    await stop('SIGTERM');
+    console.log('Passed concurrent play, rejection, retries, reconnection, crash and write recovery, session cap, sense_current and shutdown.');
 }
 
 async function get(path) {

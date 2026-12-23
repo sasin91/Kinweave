@@ -5,6 +5,7 @@
 #include "IWebSocket.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ReedGameMode.h"
 #include "Serialization/JsonSerializer.h"
 #include "TimerManager.h"
 #include "WebSocketsModule.h"
@@ -72,6 +73,7 @@ void UReedBridge::Observe(int32 Slot, const FString& Action, const FString& Resp
     if (bOffline)
     {
         if (Slot == 2 && Action == TEXT("retrieve") && Response == TEXT("inspect")) bInspected = true;
+        if (Response == TEXT("sense_current")) bSensedCurrent[Slot - 1] = true;
         return;
     }
     if (!bReady || Pending.ContainsByPredicate([Slot](const FObservation& Play) { return Play.Slot == Slot; }))
@@ -141,16 +143,29 @@ bool UReedBridge::ReadSnapshot(const FJsonObject& Frame)
         || !Frame.TryGetObjectField(TEXT("state"), State)
         || !(*State)->TryGetArrayField(TEXT("creatures"), Creatures)) return false;
 
+    bool bFoundPip = false;
+    bool bFoundMoss = false;
     for (const auto& Value : *Creatures)
     {
         const TSharedPtr<FJsonObject>* Creature;
-        if (!Value->TryGetObject(Creature) || (*Creature)->GetStringField(TEXT("id")) != TEXT("moss")) continue;
+        if (!Value->TryGetObject(Creature)) continue;
+        const FString Id = (*Creature)->GetStringField(TEXT("id"));
+        if (Id != TEXT("pip") && Id != TEXT("moss")) continue;
         TArray<FString> Memories;
         if (!(*Creature)->TryGetStringArrayField(TEXT("memories"), Memories)) return false;
-        bInspected = Memories.Contains(TEXT("inspect"));
-        return true;
+        if (Id == TEXT("pip"))
+        {
+            bSensedCurrent[0] = Memories.Contains(TEXT("sense_current"));
+            bFoundPip = true;
+        }
+        else
+        {
+            bInspected = Memories.Contains(TEXT("inspect"));
+            bSensedCurrent[1] = Memories.Contains(TEXT("sense_current"));
+            bFoundMoss = true;
+        }
     }
-    return false;
+    return bFoundPip && bFoundMoss;
 }
 
 void UReedBridge::Receive(const FString& Message)
@@ -165,6 +180,10 @@ void UReedBridge::Receive(const FString& Message)
     {
         if (!ReadSnapshot(*Frame)) return Retry();
         bReady = true;
+        if (AReedGameMode* Mode = Cast<AReedGameMode>(GetOwner()))
+        {
+            Mode->SyncCreatureMemories();
+        }
         UE_LOG(LogReedBridge, Display, TEXT("Reedwake ready at revision %llu"), Revision);
     }
     else if (Type == TEXT("event"))
@@ -177,8 +196,17 @@ void UReedBridge::Receive(const FString& Message)
         if (Player != TEXT("p1") && Player != TEXT("p2")) return Sync();
         ++Next[Player == TEXT("p1") ? 0 : 1];
         Revision = Incoming;
-        if (Player == TEXT("p2") && (*Play)->GetStringField(TEXT("response")) == TEXT("inspect"))
+        const FString Response = (*Play)->GetStringField(TEXT("response"));
+        if (Player == TEXT("p2") && Response == TEXT("inspect"))
             bInspected = true;
+        if (Response == TEXT("sense_current"))
+        {
+            bSensedCurrent[Player == TEXT("p1") ? 0 : 1] = true;
+            if (AReedGameMode* Mode = Cast<AReedGameMode>(GetOwner()))
+            {
+                Mode->SyncCreatureMemories();
+            }
+        }
     }
     else if (Type == TEXT("ack") && bInFlight)
     {

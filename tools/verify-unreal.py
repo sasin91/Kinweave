@@ -201,6 +201,19 @@ def wait_for_revision(world, min_revision, timeout=10):
     raise RuntimeError(f"Expected revision >= {min_revision} in {world / 'reedwake-v1.json'}, got {actual}")
 
 
+def wait_for_memory(world, creature_id, memory, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        save = read_save(world)
+        if save is not None:
+            for creature in save["state"]["creatures"]:
+                if creature["id"] == creature_id and memory in creature["memories"]:
+                    print("Committed memory", creature_id, memory, "at revision", save["revision"], flush=True)
+                    return save
+        time.sleep(0.1)
+    raise RuntimeError(f"Expected memory {memory!r} for {creature_id!r} in {world / 'reedwake-v1.json'}")
+
+
 def test_persistence():
     """Suite 1: persistence across Rust restart, disconnect release and Unreal restart."""
     with tempfile.TemporaryDirectory() as directory:
@@ -508,6 +521,44 @@ def test_clearing_m3():
             print("Reedwake clearing M3 smoke test passed", flush=True)
 
 
+def test_current_m4():
+    """Suite 7: river current sense learning, persistence across restart, ford, forage and surge warn."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="current-m4-rust-0")
+            rust_port = read_rust_port(rust)
+
+            # Phase A: learn sense_current and persist it durably.
+            host_a, address = session.server(0, rust_port, name="current-server-0")
+            learn = session.client(address, "current-learn", "current-sense")
+            for marker in (
+                "ReedTest jumped",
+                "ReedTest p1 sense_current",
+                "ReedTest current-sense-learned",
+            ):
+                wait_for(learn, marker, timeout=60)
+            assert_no_skipped_saves(host_a[1])
+            save = wait_for_memory(world, "pip", "sense_current", timeout=10)
+            saved_rev = save["revision"]
+            for peer in (learn, host_a):
+                stop(peer[0])
+
+            # Phase B: after server restart, use the saved memory for guiding, ford, forage and surge warn.
+            host_b, address = session.server(saved_rev, rust_port, name=f"current-server-{saved_rev}")
+            use = session.client(address, "current-use", "current-use")
+            for marker in (
+                "ReedTest p1 guide",
+                "ReedTest ford-crossing",
+                "ReedTest forage-gathered",
+                "ReedTest p1 warn",
+                "ReedTest surge-warn",
+            ):
+                wait_for(use, marker, timeout=60)
+            assert_no_skipped_saves(host_b[1])
+            print("Reedwake current M4 smoke test passed", flush=True)
+
+
 def main():
     suites = {
         "persistence": test_persistence,
@@ -516,6 +567,7 @@ def main():
         "latency": test_latency_contest,
         "pip_tap": test_pip_tap,
         "clearing_m3": test_clearing_m3,
+        "current_m4": test_current_m4,
     }
     requested = sys.argv[1:] or list(suites)
     unknown = [name for name in requested if name not in suites]

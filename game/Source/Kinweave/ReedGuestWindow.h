@@ -5,6 +5,7 @@
 #include "ReedGuestWindow.generated.h"
 
 class AReedPlayer;
+class SReedControlsOverlay;
 class SWindow;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
@@ -17,6 +18,7 @@ class KINWEAVE_API UReedGuestWindow : public UObject
 public:
     void Open(UWorld* World, AReedPlayer* GuestPlayer);
     void Close();
+    void SetOverlayVisible(bool bVisible);
 
 private:
     void HandleWindowClosed(const TSharedRef<SWindow>& Window);
@@ -28,5 +30,6 @@ private:
     TObjectPtr<USceneCaptureComponent2D> Capture;
 
     TSharedPtr<SWindow> GuestSlateWindow;
+    TSharedPtr<SReedControlsOverlay> OverlayWidget;
     bool bIsClosing = false;
 };

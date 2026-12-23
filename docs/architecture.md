@@ -30,7 +30,7 @@ Connect a trusted local process to `ws://127.0.0.1:8787/api/clearing`. Use UTF-8
 {"type":"observe","sequence":1,"play":{"player":"p1","creature":"pip","action":"throw","response":"chase"}}
 ```
 
-- Keep one observation in flight per socket and per player. Errors carry no request ID. Use the [response matrix](game-design.md). An `ack` includes player, sequence, commit revision and duplicate flag. An `event` carries revision, play and an event with bond and bond_changed. Treat acknowledgements and events independently.
+- Keep one observation in flight per socket and per player. Errors carry no request ID. Use the [response matrix](game-design.md). Valid responses include `ignore`, `chase`, `nudge`, `inspect`, and `sense_current` (Milestone 4; max bond 3 per creature). An `ack` includes player, sequence, commit revision and duplicate flag. An `event` carries revision, play and an event with bond and bond_changed. Treat acknowledgements and events independently.
 - Retry the same sequence and body after an uncertain result. An identical latest retry gets its original acknowledgement with duplicate set. Reuse with changed content, older sequences and gaps are rejected. Validation errors consume no sequence.
 - Replace state on every snapshot. Apply events in revision order. If a revision is missing, sync. A slow reader that overruns the event ring gets a fresh snapshot. There is no event history to replay.
 - An `error` carries a code. Retry `busy` with backoff. On other errors inspect the current snapshot before deciding what to do. Disconnects leave committed memories intact.

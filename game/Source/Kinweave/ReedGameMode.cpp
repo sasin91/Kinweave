@@ -4,6 +4,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameMapsSettings.h"
@@ -11,12 +12,15 @@
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ReedBall.h"
 #include "ReedBridge.h"
 #include "ReedClearing.h"
+#include "ReedControlsOverlay.h"
 #include "ReedCreature.h"
+#include "ReedForage.h"
 #include "ReedGuestWindow.h"
 #include "ReedMat.h"
 #include "ReedPlayer.h"
@@ -30,6 +34,7 @@ bool IsPlayerTwoKey(const FKey& Key)
 {
     return Key == EKeys::I || Key == EKeys::J || Key == EKeys::K || Key == EKeys::L ||
            Key == EKeys::U || Key == EKeys::O || Key == EKeys::P || Key == EKeys::H ||
+           Key == EKeys::RightShift ||
            Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right;
 }
 }
@@ -57,6 +62,8 @@ void AReedGameMode::StartPlay()
     Ball = GetWorld()->SpawnActor<AReedBall>(FVector(0, 0, 35), FRotator::ZeroRotator);
     Mats[0] = GetWorld()->SpawnActor<AReedMat>(FVector(620, -240, 0), FRotator::ZeroRotator);
     Mats[1] = GetWorld()->SpawnActor<AReedMat>(FVector(620, 240, 0), FRotator::ZeroRotator);
+    Forages[0] = GetWorld()->SpawnActor<AReedForage>(FVector(1580, -420, 0), FRotator::ZeroRotator);
+    Forages[1] = GetWorld()->SpawnActor<AReedForage>(FVector(1760, 380, 0), FRotator::ZeroRotator);
     for (int32 Index = 0; Index < 2; ++Index)
     {
         const double Side = Index == 0 ? -1. : 1.;
@@ -67,12 +74,13 @@ void AReedGameMode::StartPlay()
     Super::StartPlay();
     const bool bDualWindow = FParse::Param(FCommandLine::Get(), TEXT("KinweaveDualWindow"));
     const bool bSplitScreen = FParse::Param(FCommandLine::Get(), TEXT("KinweaveSplitScreen"));
+    const bool bUseDual = bDualWindow && !bSplitScreen;
+    bSplitScreenMode = bSplitScreen;
     if ((bDualWindow || bSplitScreen) && GetWorld()->GetNetMode() != NM_DedicatedServer)
     {
         UGameMapsSettings* Settings = GetMutableDefault<UGameMapsSettings>();
         Settings->SetSkipAssigningGamepadToPlayer1(
             FParse::Param(FCommandLine::Get(), TEXT("KinweaveGamepadP2")));
-        const bool bUseDual = bDualWindow && !bSplitScreen;
         if (bUseDual)
         {
             Settings->bUseSplitscreen = false;
@@ -115,9 +123,39 @@ void AReedGameMode::StartPlay()
             {
                 Viewport->UpdateActiveSplitscreenType();
             }
-            Viewport->OnOverrideInputKey().BindUObject(this, &AReedGameMode::RouteSplitScreenKey);
         }
     }
+    if (GetWorld()->GetNetMode() != NM_DedicatedServer &&
+        FSlateApplication::IsInitialized() && FApp::CanEverRender())
+    {
+        if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
+        {
+            Viewport->OnOverrideInputKey().BindUObject(this, &AReedGameMode::RouteSplitScreenKey);
+            if (UGameInstance* GI = GetGameInstance())
+            {
+                if (GI->GetNumLocalPlayers() >= 1)
+                {
+                    if (ULocalPlayer* First = GI->GetLocalPlayerByIndex(0))
+                    {
+                        TSharedRef<SReedControlsOverlay> Overlay1 = SNew(SReedControlsOverlay).PlayerSlot(1);
+                        Viewport->AddViewportWidgetForPlayer(First, Overlay1, 10);
+                        ViewportOverlays.Add(Overlay1);
+                    }
+                }
+                if (bSplitScreen && GI->GetNumLocalPlayers() >= 2)
+                {
+                    if (ULocalPlayer* Second = GI->GetLocalPlayerByIndex(1))
+                    {
+                        TSharedRef<SReedControlsOverlay> Overlay2 =
+                            SNew(SReedControlsOverlay).PlayerSlot(2).bUseSplitScreenKeys(true);
+                        Viewport->AddViewportWidgetForPlayer(Second, Overlay2, 10);
+                        ViewportOverlays.Add(Overlay2);
+                    }
+                }
+            }
+        }
+    }
+    SyncCreatureMemories();
     UE_LOG(LogReedwake, Display, TEXT("Reedwake started"));
 }
 
@@ -130,14 +168,56 @@ void AReedGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
     }
     if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
     {
+        for (const TSharedPtr<SWidget>& Widget : ViewportOverlays)
+        {
+            if (Widget.IsValid())
+            {
+                Viewport->RemoveViewportWidgetForPlayer(nullptr, Widget.ToSharedRef());
+            }
+        }
         Viewport->OnOverrideInputKey().Unbind();
     }
+    ViewportOverlays.Empty();
     Super::EndPlay(EndPlayReason);
+}
+
+void AReedGameMode::ToggleControlsOverlay()
+{
+    bOverlayVisible = !bOverlayVisible;
+    const EVisibility Visibility = bOverlayVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+    for (const TSharedPtr<SWidget>& Widget : ViewportOverlays)
+    {
+        if (Widget.IsValid())
+        {
+            Widget->SetVisibility(Visibility);
+        }
+    }
+    if (GuestWindow)
+    {
+        GuestWindow->SetOverlayVisible(bOverlayVisible);
+    }
+}
+
+void AReedGameMode::SyncCreatureMemories()
+{
+    if (!Bridge) return;
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        if (Creatures[Index])
+        {
+            Creatures[Index]->SetCurrentSense(Bridge->HasSensedCurrent(Index + 1));
+        }
+    }
 }
 
 bool AReedGameMode::RouteSplitScreenKey(FInputKeyEventArgs& EventArgs)
 {
-    if (IsPlayerTwoKey(EventArgs.Key))
+    if (EventArgs.Key == EKeys::F1 && EventArgs.Event == IE_Pressed)
+    {
+        ToggleControlsOverlay();
+        return true;
+    }
+    if (bSplitScreenMode && IsPlayerTwoKey(EventArgs.Key))
     {
         if (UGameInstance* GI = GetGameInstance(); GI && GI->GetNumLocalPlayers() >= 2)
         {
@@ -216,8 +296,17 @@ void AReedGameMode::Logout(AController* Player)
 void AReedGameMode::OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall)
 {
     if (PlayedBall != Ball || Slot < 1 || Slot > 2 || !Creatures[Slot - 1]) return;
-    APawn* ActorPawn = Seats[Slot - 1].IsValid() ? Seats[Slot - 1]->GetPawn() : nullptr;
-    const FString Response = Creatures[Slot - 1]->React(Action, Ball, Bridge->HasInspected(), ActorPawn);
+    APawn* ActingPawn = Seats[Slot - 1].IsValid() ? Seats[Slot - 1]->GetPawn() : nullptr;
+    const bool bInShallows =
+        (ActingPawn && AReedClearing::SurfaceAt(GetWorld(), ActingPawn->GetActorLocation()) == EReedSurface::Shallows) ||
+        AReedClearing::SurfaceAt(GetWorld(), PlayedBall->GetActorLocation()) == EReedSurface::Shallows;
+    const FString Response = Creatures[Slot - 1]->React(
+        Action, Ball, Bridge->HasInspected(), ActingPawn, bInShallows, Bridge->HasSensedCurrent(Slot));
     UE_LOG(LogReedwake, Display, TEXT("p%d %s -> %s"), Slot, *Action, *Response);
     Bridge->Observe(Slot, Action, Response);
+    if (Response == TEXT("sense_current"))
+    {
+        Creatures[Slot - 1]->SetCurrentSense(true);
+        SyncCreatureMemories();
+    }
 }

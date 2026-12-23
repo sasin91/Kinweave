@@ -5,6 +5,7 @@
 #include "ReedPlayer.generated.h"
 
 class AReedMat;
+class SReedControlsOverlay;
 class UCameraComponent;
 class UStaticMeshComponent;
 
@@ -47,6 +48,8 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void OnRep_Controller() override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -66,6 +69,10 @@ private:
 
     void LookUp(float Value);
     bool IsSplitScreenGuest() const;
+    void EnsureClientOverlay();
+    void ToggleControlsOverlay();
+    TSharedPtr<SReedControlsOverlay> ClientOverlay;
+    bool bClientOverlayVisible = true;
     double NextPlayAt = 0;
 #if WITH_EDITOR
     enum class ESmokePhase : uint8
@@ -89,6 +96,13 @@ private:
         SurfaceFetchBallForShallows,
         SurfaceCarryBallToShallows,
         SurfaceWatchShallowsDrift,
+        CurrentSenseJump,
+        CurrentSenseFetchBall,
+        CurrentSenseThrowInShallows,
+        CurrentSenseWaitLearned,
+        CurrentUseWalkFord,
+        CurrentUseGatherForage,
+        CurrentUseWaitSurgeWarn,
         Done
     };
 

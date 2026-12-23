@@ -6,7 +6,9 @@
 
 class AReedBall;
 class AReedCreature;
+class AReedForage;
 class AReedMat;
+class SWidget;
 class UReedBridge;
 class UReedGuestWindow;
 struct FInputKeyEventArgs;
@@ -28,6 +30,8 @@ public:
     virtual void Logout(AController* Player) override;
 
     void OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall);
+    void SyncCreatureMemories();
+    void ToggleControlsOverlay();
 
 private:
     bool RouteSplitScreenKey(FInputKeyEventArgs& EventArgs);
@@ -44,10 +48,16 @@ private:
     TObjectPtr<AReedMat> Mats[2];
 
     UPROPERTY()
+    TObjectPtr<AReedForage> Forages[2];
+
+    UPROPERTY()
     TObjectPtr<AReedCreature> Creatures[2];
 
     UPROPERTY()
     TObjectPtr<AActor> Starts[2];
 
     TWeakObjectPtr<AController> Seats[2];
+    TArray<TSharedPtr<SWidget>> ViewportOverlays;
+    bool bOverlayVisible = true;
+    bool bSplitScreenMode = false;
 };

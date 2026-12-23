@@ -16,6 +16,7 @@ class KINWEAVE_API UReedBridge : public UActorComponent
 
 public:
     bool HasInspected() const { return bInspected; }
+    bool HasSensedCurrent(int32 Slot) const { return (Slot == 1 || Slot == 2) ? bSensedCurrent[Slot - 1] : false; }
     bool IsReady() const { return bReady; }
     void Observe(int32 Slot, const FString& Action, const FString& Response);
 
@@ -50,5 +51,6 @@ private:
     bool bInFlight = false;
     bool bReady = false;
     bool bInspected = false;
+    bool bSensedCurrent[2] = {false, false};
     bool bOffline = false;
 };

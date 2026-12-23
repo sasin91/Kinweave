@@ -3,17 +3,24 @@
 #include "Camera/CameraComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Input/Events.h"
+#include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/App.h"
+#include "ReedControlsOverlay.h"
+#include "ReedGameMode.h"
 #include "ReedPlayer.h"
 #include "Rendering/DrawElements.h"
 #include "Slate/SceneViewport.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/SLeafWidget.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/SWindow.h"
 
 namespace
@@ -24,12 +31,16 @@ public:
     SLATE_BEGIN_ARGS(SReedGuestViewport) {}
         SLATE_ARGUMENT(UTextureRenderTarget2D*, Target)
         SLATE_ARGUMENT(UGameViewportClient*, MainViewport)
+        SLATE_ARGUMENT(APlayerController*, GuestController)
+        SLATE_ARGUMENT(AReedGameMode*, GameMode)
     SLATE_END_ARGS()
 
     void Construct(const FArguments& InArgs)
     {
         Target = InArgs._Target;
         MainViewport = InArgs._MainViewport;
+        GuestController = InArgs._GuestController;
+        GameMode = InArgs._GameMode;
         LastSize = FIntPoint(1280, 720);
         if (UTextureRenderTarget2D* RT = Target.Get())
         {
@@ -87,68 +98,115 @@ public:
 
     virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
     {
-        if (UGameViewportClient* VP = MainViewport.Get(); VP && VP->Viewport)
-        {
-            const EInputEvent Event = InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed;
-            const FInputKeyEventArgs EventArgs(
-                VP->Viewport,
-                InKeyEvent.GetInputDeviceId(),
-                InKeyEvent.GetKey(),
-                Event,
-                InKeyEvent.GetEventTimestamp());
-            VP->InputKey(EventArgs);
-        }
+        const EInputEvent Event = InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed;
+        DispatchKey(InKeyEvent.GetKey(), Event, InKeyEvent.GetEventTimestamp());
         return FReply::Handled();
     }
 
     virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
     {
-        if (UGameViewportClient* VP = MainViewport.Get(); VP && VP->Viewport)
-        {
-            const FInputKeyEventArgs EventArgs(
-                VP->Viewport,
-                InKeyEvent.GetInputDeviceId(),
-                InKeyEvent.GetKey(),
-                IE_Released,
-                InKeyEvent.GetEventTimestamp());
-            VP->InputKey(EventArgs);
-        }
+        DispatchKey(InKeyEvent.GetKey(), IE_Released, InKeyEvent.GetEventTimestamp());
         return FReply::Handled();
     }
 
     virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
     {
-        if (UGameViewportClient* VP = MainViewport.Get(); VP && VP->Viewport)
-        {
-            const FInputKeyEventArgs EventArgs(
-                VP->Viewport,
-                MouseEvent.GetInputDeviceId(),
-                MouseEvent.GetEffectingButton(),
-                IE_Pressed,
-                MouseEvent.GetEventTimestamp());
-            VP->InputKey(EventArgs);
-        }
-        return FReply::Handled();
+        DispatchKey(MouseEvent.GetEffectingButton(), IE_Pressed, MouseEvent.GetEventTimestamp());
+        return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
     }
 
     virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
     {
-        if (UGameViewportClient* VP = MainViewport.Get(); VP && VP->Viewport)
+        DispatchKey(MouseEvent.GetEffectingButton(), IE_Released, MouseEvent.GetEventTimestamp());
+        return FReply::Handled();
+    }
+
+    virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+    {
+        if (APlayerController* PC = GuestController.Get())
         {
-            const FInputKeyEventArgs EventArgs(
-                VP->Viewport,
-                MouseEvent.GetInputDeviceId(),
-                MouseEvent.GetEffectingButton(),
-                IE_Released,
-                MouseEvent.GetEventTimestamp());
-            VP->InputKey(EventArgs);
+            const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
+            if (HasKeyboardFocus() || (Window.IsValid() && FSlateApplication::Get().GetActiveTopLevelWindow() == Window))
+            {
+                const FVector2D Delta = MouseEvent.GetCursorDelta();
+                if (!Delta.IsNearlyZero())
+                {
+                    const FInputDeviceId Device = GetGuestInputDevice(PC);
+                    FViewport* Viewport = nullptr;
+                    if (UGameViewportClient* VP = MainViewport.Get()) Viewport = VP->Viewport;
+                    const float Dt = FApp::GetDeltaTime();
+                    if (Delta.X != 0.0)
+                    {
+                        FInputKeyEventArgs XArgs(Viewport, Device, EKeys::MouseX, static_cast<float>(Delta.X), Dt, 1, MouseEvent.GetEventTimestamp());
+                        XArgs.ControllerId = 1;
+                        PC->InputKey(XArgs);
+                    }
+                    if (Delta.Y != 0.0)
+                    {
+                        FInputKeyEventArgs YArgs(Viewport, Device, EKeys::MouseY, static_cast<float>(-Delta.Y), Dt, 1, MouseEvent.GetEventTimestamp());
+                        YArgs.ControllerId = 1;
+                        PC->InputKey(YArgs);
+                    }
+                }
+            }
         }
         return FReply::Handled();
     }
 
+    virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override
+    {
+        if (APlayerController* PC = GuestController.Get())
+        {
+            PC->FlushPressedKeys();
+        }
+        SLeafWidget::OnFocusLost(InFocusEvent);
+    }
+
 private:
+    static FInputDeviceId GetGuestInputDevice(APlayerController* PC)
+    {
+        IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
+        if (ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr)
+        {
+            const FPlatformUserId User = LP->GetPlatformUserId();
+            if (User.IsValid())
+            {
+                FInputDeviceId Device = Mapper.GetPrimaryInputDeviceForUser(User);
+                if (!Device.IsValid())
+                {
+                    Device = Mapper.AllocateNewInputDeviceId();
+                    Mapper.Internal_MapInputDeviceToUser(Device, User, EInputDeviceConnectionState::Connected);
+                }
+                return Device;
+            }
+        }
+        return Mapper.GetDefaultInputDevice();
+    }
+
+    void DispatchKey(const FKey& Key, EInputEvent Event, uint64 Timestamp) const
+    {
+        if (Key == EKeys::F1 && Event == IE_Pressed)
+        {
+            if (AReedGameMode* Mode = GameMode.Get())
+            {
+                Mode->ToggleControlsOverlay();
+            }
+            return;
+        }
+        if (APlayerController* PC = GuestController.Get())
+        {
+            FViewport* Viewport = nullptr;
+            if (UGameViewportClient* VP = MainViewport.Get()) Viewport = VP->Viewport;
+            FInputKeyEventArgs EventArgs(Viewport, GetGuestInputDevice(PC), Key, Event, Timestamp);
+            EventArgs.ControllerId = 1;
+            PC->InputKey(EventArgs);
+        }
+    }
+
     TWeakObjectPtr<UTextureRenderTarget2D> Target;
     TWeakObjectPtr<UGameViewportClient> MainViewport;
+    TWeakObjectPtr<APlayerController> GuestController;
+    TWeakObjectPtr<AReedGameMode> GameMode;
     mutable FSlateBrush Brush;
     mutable FIntPoint LastSize;
 };
@@ -186,9 +244,20 @@ void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
         .SupportsMaximize(true)
         .SupportsMinimize(true)
         [
-            SNew(SReedGuestViewport)
-            .Target(RenderTarget)
-            .MainViewport(World->GetGameViewport())
+            SNew(SOverlay)
+            + SOverlay::Slot()
+            [
+                SNew(SReedGuestViewport)
+                .Target(RenderTarget)
+                .MainViewport(World->GetGameViewport())
+                .GuestController(GuestPlayer->GetController<APlayerController>())
+                .GameMode(World->GetAuthGameMode<AReedGameMode>())
+            ]
+            + SOverlay::Slot()
+            [
+                SAssignNew(OverlayWidget, SReedControlsOverlay)
+                .PlayerSlot(2)
+            ]
         ];
     GuestSlateWindow->SetOnWindowClosed(FOnWindowClosed::CreateUObject(this, &UReedGuestWindow::HandleWindowClosed));
     FSlateApplication::Get().AddWindow(GuestSlateWindow.ToSharedRef());
@@ -207,6 +276,14 @@ void UReedGuestWindow::HandleWindowClosed(const TSharedRef<SWindow>& Window)
     Close();
 }
 
+void UReedGuestWindow::SetOverlayVisible(bool bVisible)
+{
+    if (OverlayWidget.IsValid())
+    {
+        OverlayWidget->SetVisibility(bVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+    }
+}
+
 void UReedGuestWindow::Close()
 {
     if (bIsClosing)
@@ -215,6 +292,7 @@ void UReedGuestWindow::Close()
     }
     bIsClosing = true;
 
+    OverlayWidget.Reset();
     if (GuestSlateWindow.IsValid())
     {
         TSharedPtr<SWindow> WindowToClose = MoveTemp(GuestSlateWindow);

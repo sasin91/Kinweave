@@ -13,7 +13,7 @@ tools/reedwake world
 ```
 
 - **One person.** Start `tools/reedwake host` in another terminal for Pip. To observe Moss, start `tools/reedwake join` once the host loads and give the player the second window. Leave the other window idle. Use a fresh world for each first encounter.
-- **Two people.** Start `tools/reedwake local` in another terminal for **two separate 1280x720 windows** (Player 1/Pip and Player 2/Moss) where both players stay active simultaneously regardless of focus. Add `--split` for single-window vertical split-screen (`--horizontal` for top/bottom split), or `--gamepad-p2` so Player 1 keeps keyboard and mouse while Player 2 uses Gamepad 0. Without `--gamepad-p2`, Gamepad 0 goes to Player 1 and Gamepad 1 to Player 2; shared keyboard controls for Player 2 are always active. Check that both players can move at once before starting.
+- **Two people.** Start `tools/reedwake local` in another terminal for **two separate 1280x720 windows** (Player 1/Pip and Player 2/Moss), each using the same standard controls in its own window. Add `--split` for single-window vertical split-screen with shared-keyboard bindings for Player 2 (`--horizontal` for top/bottom split), or `--gamepad-p2` so Player 1 keeps keyboard and mouse while Player 2 uses Gamepad 0. Without `--gamepad-p2`, Gamepad 0 goes to Player 1 and Gamepad 1 to Player 2. Check that both players can move before starting.
 
 Before handing over controls, run `node tools/play.mjs` without arguments in another terminal to confirm revision 0. Look for `Reedwake ready at revision 0` in the host log under `game/Saved/Logs/`. Close game windows and stop the world with Ctrl+C between sessions.
 
@@ -23,11 +23,13 @@ For a return visit, run `KINWEAVE_DATA="/path/printed/earlier" tools/reedwake wo
 
 > Spend a few minutes here however you like. You can stop whenever you want.
 >
-> **Player 1 (Pip):** Move with WASD. Look with the mouse. E picks up the ball. Left-click throws it. Right-click kicks a loose ball. F picks up or places a rush mat.
+> **Both players (separate windows):** Move with WASD. Look with the mouse. Space jumps. E picks up the ball (or gathers reeds). Left-click throws it. Right-click kicks a loose ball. F picks up or places a rush mat.
 >
-> **Player 2 (Moss):** Move with I/J/K/L. Look with the arrow keys. U picks up the ball. O throws it. P kicks a loose ball. H picks up or places a rush mat.
+> **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. RightShift jumps. U picks up the ball (or gathers reeds). O throws it. P kicks a loose ball. H picks up or places a rush mat.
 >
-> **Gamepad (if used):** Left stick moves. Right stick looks. A/Cross picks up the ball. RB/RT throws it. B/Circle/LB kicks a loose ball. X/Square picks up or places a rush mat.
+> **Gamepad (if used):** Left stick moves. Right stick looks. Y/Triangle jumps. A/Cross picks up the ball. RB/RT throws it. B/Circle/LB kicks a loose ball. X/Square picks up or places a rush mat (or gathers reeds).
+>
+> Press **F1** at any time to toggle the shortcut overlay.
 
 Let players talk. If someone gets stuck, give just enough help to continue and record the prompt. (With `local --gamepad-p2`, Player 1 keeps keyboard and mouse and Player 2 uses Gamepad 0.)
 
@@ -36,9 +38,10 @@ Let players talk. If someone gets stuck, give just enough help to continue and r
 1. Can they tell when the ball is in hand? Note early throws, missed pickups and how they recover. In a pair, who initiates a return pass?
 2. Did Moss's partner kick before the first inspection? An immediate pickup can skip the contrast. Mark it **unseen** if they never had the opportunity to see Moss hang back.
 3. Write down the first time someone adjusts aim, timing or position for a creature. What happened next? Record a made-up rule, a quiet moment or a decision to stop just as readily.
-4. Check memories privately with `node tools/play.mjs`. If both creatures reach two memories, note what players freely do afterwards. Leave this unanswered if the session ends earlier. Never ask them to finish the set.
+4. Check memories privately with `node tools/play.mjs`. If both creatures reach three memories, note what players freely do afterwards. Leave this unanswered if the session ends earlier. Never ask them to finish the set.
 5. Note whether players notice Pip's crouch before a tap and deliberately set up or step in to intercept a return—or steer away to protect the ball.
 6. Note whether players explore the eastern clay bank and shallow river, and whether they discover alternative uses for the woven rush mats (such as bridging slippery clay, catching rolling balls, or staging play across the bank).
+7. Note whether either player discovers `sense_current` along the shallow river—and whether they use the creature's warning, ford guidance or drifting reed forage highlight after learning it.
 
 Ask each player separately **“What did you think would happen on that last pass?”** and **“What would you try if you came back?”** Let them name what mattered.
 

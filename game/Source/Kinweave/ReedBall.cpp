@@ -188,9 +188,12 @@ void AReedBall::Tick(float DeltaSeconds)
         case EReedSurface::Shallows:
         {
             Sphere->SetLinearDamping(1.4f);
+            const bool bSurge = !AReedClearing::IsFord(Position) && AReedClearing::IsSurgeActive(GetWorld()->GetTimeSeconds());
+            const double TargetY = bSurge ? 260.0 : 120.0;
+            const double Mult = bSurge ? 4.0 : 2.5;
             const FVector Vel = Sphere->GetPhysicsLinearVelocity();
-            const double DeltaY = FMath::Clamp(120.0 - Vel.Y, -60.0, 120.0);
-            Sphere->AddImpulse(FVector(0.0, DeltaY * DeltaSeconds * 2.5, 0.0), NAME_None, true);
+            const double DeltaY = FMath::Clamp(TargetY - Vel.Y, -60.0, TargetY);
+            Sphere->AddImpulse(FVector(0.0, DeltaY * DeltaSeconds * Mult, 0.0), NAME_None, true);
             break;
         }
         case EReedSurface::Mat:

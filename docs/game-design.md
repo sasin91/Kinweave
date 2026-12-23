@@ -14,13 +14,13 @@ Kick a loose ball, retrieve it, or throw it from your hands. On pickup you brief
 
 | Action by the bonded player | Pip | Moss |
 | --- | --- | --- |
-| Throw or kick | Chase | Chase after an earlier inspection |
-| Retrieve within 280 cm of the creature, measured from the offered ball | Nudge | Inspect |
+| Throw or kick | Chase; `sense_current` | Chase or `sense_current` after an earlier inspection |
+| Retrieve within 280 cm of the creature, measured from the offered ball | Nudge | Inspect; `sense_current` |
 | Retrieve farther away | Ignore | Ignore |
 
-Only the acting player's partner reacts. The rules above are deterministic. Neither creature initiates play yet. The first time each creature shares a distinct response with its partner, it remembers that response. A throw and a kick leading to a chase make one memory. Ignoring an invitation earns and loses nothing.
+Only the acting player's partner reacts. The rules above are deterministic. Neither creature initiates play yet. The first time each creature shares a distinct response with its partner, it remembers that response. A throw and a kick leading to a chase make one memory. Repeating `sense_current` adds no bond. Ignoring an invitation earns and loses nothing.
 
-Bond counts those memories, currently zero to two per pair. Keep the count in debug tools. Show familiarity through behaviour. There is no reset, streak, prize or penalty for stopping. Agility starts at 8 for Pip and 5 for Moss. These are placeholder stats with no influence on persistence rules.
+Bond counts those memories, currently zero to three per pair. Keep the count in debug tools. Show familiarity through behaviour. There is no reset, streak, prize or penalty for stopping. Agility starts at 8 for Pip and 5 for Moss. These are placeholder stats with no influence on persistence rules.
 
 The [headless prototype](../web/src/world/domain.rs) checks reported observations and records memories. The [Unreal server](unreal.md) drives movement, cues and the physical exchange.
 
@@ -45,3 +45,11 @@ East of the central meadow, the clearing opens onto three distinct surfaces befo
 - **Mossy far shore** (`X ∈ [1980, 2320], |Y| <= 1050`): a quiet green-gold bank across the shallows so wading over feels like reaching somewhere separate from the meadow.
 
 Movable **woven rush mats** (`~190 × 130 cm`) sit flat on the ground and can be picked up and tucked under an arm (`F` for Pip, `H` for Moss, `X`/Square on gamepad), then laid down ahead of you. When flat, a mat overrides the surface underneath (`AReedClearing::SurfaceAt`): it gives firm footing on slippery wet clay and catches rolling balls that pass across it. Everything on the riverbank and mats stays purely physical and Unreal-side—no new memory, bond or Rust persistence rules are added.
+
+## Reading the current (Milestone 4)
+
+The shallow river now follows a 10-second current cycle: calm for 6 seconds, a **surge warning** from 6.0–7.5 seconds, and an active **river surge** from 7.5–10.0 seconds. Outside the ford, surging water pushes loose balls harder downstream (`+Y`, target speed `260 cm/s` instead of `120 cm/s`).
+
+- **Hidden ford** (`X ∈ [1380, 1980], |Y| <= 140`): a subtle pale gravel-shoal bar marks calmer water across the shallows that stays sheltered from the surge.
+- **Drifting reed forage** (`AReedForage`): river-reed bundles bob gently above the shallows. Gathering within 200 cm hides the bundle for 8 seconds before it respawns.
+- **Durable `sense_current` memory:** once Pip learns `sense_current` from a throw or kick (or Moss learns it from a retrieve, or from a throw/kick after inspecting), the partner highlights nearby available forage, guides toward the ford and signals the approaching river surge before it arrives. Repeating `sense_current` adds no further bond (max bond 3 per creature).

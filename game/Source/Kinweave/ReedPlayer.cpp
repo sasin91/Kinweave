@@ -4,21 +4,26 @@
 #include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "ReedBall.h"
 #include "ReedClearing.h"
+#include "ReedControlsOverlay.h"
 #include "ReedCreature.h"
+#include "ReedForage.h"
 #include "ReedMat.h"
 #include "TimerManager.h"
 #include "ReedGameMode.h"
@@ -30,6 +35,8 @@ AReedPlayer::AReedPlayer()
     bUseControllerRotationYaw = true;
     PrimaryActorTick.bCanEverTick = true;
     GetCharacterMovement()->MaxWalkSpeed = 460.f;
+    GetCharacterMovement()->JumpZVelocity = 440.f;
+    GetCharacterMovement()->AirControl = 0.35f;
     GetCharacterMovement()->bEnablePhysicsInteraction = false;
 
     auto* Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
@@ -64,6 +71,57 @@ void AReedPlayer::OnRep_Slot()
         const FLinearColor Color = Slot == 1 ? FLinearColor(.85f,.17f,.045f) : FLinearColor(.02f,.38f,.34f);
         Tunic->SetColorParameterValueOnMaterials(TEXT("Color"), Color);
     }
+    if (ClientOverlay.IsValid() && (Slot == 1 || Slot == 2))
+    {
+        ClientOverlay->SetPlayerSlot(Slot);
+    }
+}
+
+void AReedPlayer::OnRep_Controller()
+{
+    Super::OnRep_Controller();
+    EnsureClientOverlay();
+}
+
+void AReedPlayer::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (ClientOverlay.IsValid())
+    {
+        if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+        {
+            Viewport->RemoveViewportWidgetForPlayer(nullptr, ClientOverlay.ToSharedRef());
+        }
+        ClientOverlay.Reset();
+    }
+    Super::EndPlay(EndPlayReason);
+}
+
+void AReedPlayer::EnsureClientOverlay()
+{
+    if (ClientOverlay.IsValid() || GetNetMode() != NM_Client || !IsLocallyControlled() ||
+        !FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+    {
+        return;
+    }
+    APlayerController* PC = GetController<APlayerController>();
+    ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
+    UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+    if (LP && Viewport)
+    {
+        ClientOverlay = SNew(SReedControlsOverlay).PlayerSlot(Slot == 2 ? 2 : 1);
+        ClientOverlay->SetVisibility(bClientOverlayVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+        Viewport->AddViewportWidgetForPlayer(LP, ClientOverlay.ToSharedRef(), 10);
+    }
+}
+
+void AReedPlayer::ToggleControlsOverlay()
+{
+    if (GetNetMode() != NM_Client || !IsLocallyControlled()) return;
+    bClientOverlayVisible = !bClientOverlayVisible;
+    if (ClientOverlay.IsValid())
+    {
+        ClientOverlay->SetVisibility(bClientOverlayVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+    }
 }
 
 void AReedPlayer::UnPossessed()
@@ -93,6 +151,7 @@ void AReedPlayer::BeginPlay()
     }
 #endif
     if (GetNetMode() == NM_DedicatedServer) return;
+    EnsureClientOverlay();
     auto Oval = [this](FVector At, FVector Size, FLinearColor Tint)
     {
         return ReedShapes::Part(this, GetRootComponent(), TEXT("Sphere"), At, Size / 100., Tint);
@@ -116,6 +175,10 @@ void AReedPlayer::BeginPlay()
 
 bool AReedPlayer::IsSplitScreenGuest() const
 {
+    if (!FParse::Param(FCommandLine::Get(), TEXT("KinweaveSplitScreen")))
+    {
+        return false;
+    }
     const APlayerController* PC = GetController<APlayerController>();
     const ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
     const UGameInstance* GI = GetGameInstance();
@@ -131,21 +194,31 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AReedPlayer::Kick);
     Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &AReedPlayer::Kick);
     Input->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &AReedPlayer::ToggleMat);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &ACharacter::Jump);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Released, this, &ACharacter::StopJumping);
     if (IsSplitScreenGuest())
     {
         Input->BindKey(EKeys::U, IE_Pressed, this, &AReedPlayer::Retrieve);
         Input->BindKey(EKeys::O, IE_Pressed, this, &AReedPlayer::ThrowBall);
         Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::Kick);
         Input->BindKey(EKeys::H, IE_Pressed, this, &AReedPlayer::ToggleMat);
+        Input->BindKey(EKeys::RightShift, IE_Pressed, this, &ACharacter::Jump);
+        Input->BindKey(EKeys::RightShift, IE_Released, this, &ACharacter::StopJumping);
     }
     else
     {
         Input->BindKey(EKeys::E, IE_Pressed, this, &AReedPlayer::Retrieve);
         Input->BindKey(EKeys::F, IE_Pressed, this, &AReedPlayer::ToggleMat);
+        Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACharacter::Jump);
+        Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ACharacter::StopJumping);
         Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowBall);
         Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::Kick);
         Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::AddControllerYawInput);
         Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
+        if (GetNetMode() == NM_Client)
+        {
+            Input->BindKey(EKeys::F1, IE_Pressed, this, &AReedPlayer::ToggleControlsOverlay);
+        }
     }
 }
 
@@ -170,11 +243,40 @@ void AReedPlayer::Tick(float DeltaSeconds)
                 Move->MaxAcceleration = 480.f;
                 break;
             case EReedSurface::Shallows:
-                Move->MaxWalkSpeed = 320.f;
-                Move->GroundFriction = 3.5f;
-                Move->BrakingDecelerationWalking = 900.f;
-                Move->MaxAcceleration = 1200.f;
+            {
+                const bool bAtFord = AReedClearing::IsFord(GetActorLocation());
+                bool bHasCurrentSense = false;
+                if (bAtFord)
+                {
+                    for (TActorIterator<AReedCreature> It(GetWorld()); It; ++It)
+                    {
+                        if (It->Slot == Slot)
+                        {
+                            bHasCurrentSense = It->bHasCurrentSense;
+                            break;
+                        }
+                    }
+                }
+                if (bAtFord && bHasCurrentSense)
+                {
+                    Move->MaxWalkSpeed = 450.f;
+                    Move->GroundFriction = 7.f;
+                    Move->BrakingDecelerationWalking = 1800.f;
+                    Move->MaxAcceleration = 1800.f;
+                }
+                else
+                {
+                    Move->MaxWalkSpeed = 320.f;
+                    Move->GroundFriction = 3.5f;
+                    Move->BrakingDecelerationWalking = 900.f;
+                    Move->MaxAcceleration = 1200.f;
+                    if (!bAtFord && IsLocallyControlled() && AReedClearing::IsSurgeActive(GetWorld()->GetTimeSeconds()))
+                    {
+                        AddMovementInput(FVector(0.0, 1.0, 0.0), 0.35f);
+                    }
+                }
                 break;
+            }
             case EReedSurface::Grass:
             case EReedSurface::Mat:
             default:
@@ -318,7 +420,33 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
     switch (Intent)
     {
     case EReedIntent::Retrieve:
-        if (!HeldMat && Ball->TryRetrieve(this)) Action = TEXT("retrieve");
+        if (!HeldMat)
+        {
+            if (Ball->TryRetrieve(this))
+            {
+                Action = TEXT("retrieve");
+            }
+            else
+            {
+                AReedForage* NearestForage = nullptr;
+                double BestDist = 200.0;
+                for (TActorIterator<AReedForage> It(GetWorld()); It; ++It)
+                {
+                    if (!It->bAvailable) continue;
+                    const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
+                    if (Dist <= BestDist)
+                    {
+                        BestDist = Dist;
+                        NearestForage = *It;
+                    }
+                }
+                if (NearestForage && NearestForage->TryGather(this))
+                {
+                    NextPlayAt = Now + .25;
+                    return;
+                }
+            }
+        }
         break;
     case EReedIntent::Throw:
         if (Ball->TryThrow(this)) Action = TEXT("throw");
@@ -365,6 +493,156 @@ void AReedPlayer::SmokeStep()
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
+    }
+
+    if (Scenario == TEXT("current-sense"))
+    {
+        switch (SmokePhase)
+        {
+        case ESmokePhase::WaitPlayers:
+            SmokePhase = ESmokePhase::CurrentSenseJump;
+            PhaseTicks = 0;
+            break;
+        case ESmokePhase::CurrentSenseJump:
+            if (GetCharacterMovement()->IsFalling())
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest jumped"));
+                SmokePhase = ESmokePhase::CurrentSenseFetchBall;
+                PhaseTicks = 0;
+            }
+            else if (PhaseTicks++ % 3 == 0)
+            {
+                Jump();
+            }
+            break;
+        case ESmokePhase::CurrentSenseFetchBall:
+            if (Current == Slot)
+            {
+                bHasSmokeMovePoint = false;
+                SmokePhase = ESmokePhase::CurrentSenseThrowInShallows;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                bHasSmokeMovePoint = true;
+                SmokeMovePoint = Ball->GetActorLocation();
+                if (Current == 0 && FVector::Dist(GetActorLocation(), Ball->GetActorLocation()) <= 185.0 &&
+                    (PhaseTicks % 3 == 0))
+                {
+                    Retrieve();
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::CurrentSenseThrowInShallows:
+            if (Current == 0)
+            {
+                bHasSmokeMovePoint = false;
+                SmokePhase = ESmokePhase::CurrentSenseWaitLearned;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                const FVector ThrowFrom(1500.0, 0.0, 0.0);
+                if (PhaseTicks > 0 || FVector::Dist2D(GetActorLocation(), ThrowFrom) <= 80.0)
+                {
+                    bHasSmokeMovePoint = false;
+                    PC->SetControlRotation(FRotator(-15.f, 0.f, 0.f));
+                    if (PhaseTicks >= 6 && (PhaseTicks - 6) % 3 == 0)
+                    {
+                        ThrowBall();
+                    }
+                    ++PhaseTicks;
+                }
+                else
+                {
+                    bHasSmokeMovePoint = true;
+                    SmokeMovePoint = ThrowFrom;
+                }
+            }
+            break;
+        case ESmokePhase::CurrentSenseWaitLearned:
+            bHasSmokeMovePoint = false;
+            if (Pip && Pip->bHasCurrentSense)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest current-sense-learned"));
+                SmokePhase = ESmokePhase::Done;
+            }
+            break;
+        default:
+            bHasSmokeMovePoint = false;
+            SmokeMoveTarget.Reset();
+            break;
+        }
+        return;
+    }
+
+    if (Scenario == TEXT("current-use"))
+    {
+        const FVector TargetForagePos(1580.0, -420.0, 0.0);
+        AReedForage* TargetForage = nullptr;
+        double BestForageDist = TNumericLimits<double>::Max();
+        for (TActorIterator<AReedForage> It(GetWorld()); It; ++It)
+        {
+            const double Dist = FVector::Dist2D(It->GetActorLocation(), TargetForagePos);
+            if (Dist < BestForageDist)
+            {
+                BestForageDist = Dist;
+                TargetForage = *It;
+            }
+        }
+        switch (SmokePhase)
+        {
+        case ESmokePhase::WaitPlayers:
+            SmokePhase = ESmokePhase::CurrentUseWalkFord;
+            PhaseTicks = 0;
+            break;
+        case ESmokePhase::CurrentUseWalkFord:
+            bHasSmokeMovePoint = true;
+            SmokeMovePoint = FVector(1620.0, 0.0, 0.0);
+            if (Pip && Pip->Reaction == TEXT("guide") && GetCharacterMovement()->MaxWalkSpeed >= 440.f)
+            {
+                bHasSmokeMovePoint = false;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest ford-crossing"));
+                SmokePhase = ESmokePhase::CurrentUseGatherForage;
+                PhaseTicks = 0;
+            }
+            break;
+        case ESmokePhase::CurrentUseGatherForage:
+            if (TargetForage && !TargetForage->bAvailable)
+            {
+                bHasSmokeMovePoint = false;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest forage-gathered"));
+                SmokePhase = ESmokePhase::CurrentUseWaitSurgeWarn;
+                PhaseTicks = 0;
+            }
+            else
+            {
+                bHasSmokeMovePoint = true;
+                SmokeMovePoint = TargetForage ? TargetForage->GetActorLocation() : TargetForagePos;
+                if (FVector::Dist2D(GetActorLocation(), SmokeMovePoint) <= 180.0 && (PhaseTicks % 3 == 0))
+                {
+                    Retrieve();
+                }
+                ++PhaseTicks;
+            }
+            break;
+        case ESmokePhase::CurrentUseWaitSurgeWarn:
+            bHasSmokeMovePoint = true;
+            SmokeMovePoint = FVector(1500.0, -100.0, 0.0);
+            if (Pip && Pip->Reaction == TEXT("warn"))
+            {
+                bHasSmokeMovePoint = false;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest surge-warn"));
+                SmokePhase = ESmokePhase::Done;
+            }
+            break;
+        default:
+            bHasSmokeMovePoint = false;
+            SmokeMoveTarget.Reset();
+            break;
+        }
+        return;
     }
 
     if (Scenario == TEXT("surfaces"))
