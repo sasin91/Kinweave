@@ -26,6 +26,8 @@ namespace
 {
 TAutoConsoleVariable<float> WindVolume(TEXT("kinweave.WindVolume"), 1.f,
     TEXT("Local wind ambience level, from 0 (silent) to 1 (default)."));
+TAutoConsoleVariable<float> MusicVolume(TEXT("kinweave.MusicVolume"), 1.f,
+    TEXT("Local music level, from 0 (wind only) to 1 (default)."));
 
 float ExposureAt(const FVector& Location)
 {
@@ -61,9 +63,11 @@ AReedClearing::AReedClearing()
 
     static ConstructorHelpers::FObjectFinder<USoundWave> Breeze(TEXT("/Game/Audio/SW_Breeze.SW_Breeze"));
     static ConstructorHelpers::FObjectFinder<USoundWave> Icewind(TEXT("/Game/Audio/SW_Icewind.SW_Icewind"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Music(TEXT("/Game/Audio/SW_Homewind.SW_Homewind"));
     MeadowBreeze = CreateDefaultSubobject<UAudioComponent>(TEXT("MeadowBreeze"));
     RidgeWind = CreateDefaultSubobject<UAudioComponent>(TEXT("RidgeWind"));
-    for (UAudioComponent* Layer : {MeadowBreeze.Get(), RidgeWind.Get()})
+    Homewind = CreateDefaultSubobject<UAudioComponent>(TEXT("Homewind"));
+    for (UAudioComponent* Layer : {MeadowBreeze.Get(), RidgeWind.Get(), Homewind.Get()})
     {
         Layer->SetupAttachment(RootComponent);
         Layer->bAutoActivate = false;
@@ -72,6 +76,7 @@ AReedClearing::AReedClearing()
     }
     MeadowBreeze->SetSound(Breeze.Object);
     RidgeWind->SetSound(Icewind.Object);
+    Homewind->SetSound(Music.Object);
 
     UBoxComponent* Ground = CreateDefaultSubobject<UBoxComponent>(TEXT("Ground"));
     Ground->SetupAttachment(RootComponent);
@@ -724,6 +729,25 @@ void AReedClearing::UpdateWindAudio(float DeltaSeconds)
         MeadowBreeze->SetVolumeMultiplier(BreezeGain);
     if (!FMath::IsNearlyEqual(RidgeWind->VolumeMultiplier, RidgeGain))
         RidgeWind->SetVolumeMultiplier(RidgeGain);
+
+    // Let the horn carry over the same wind. Only the instruments make room for it.
+    HornRemaining = FMath::Max(0.f, HornRemaining - DeltaSeconds);
+    const bool bCalling = HornRemaining > 0.f;
+    MusicGain = FMath::FInterpTo(MusicGain, bCalling ? .16f : 1.f, DeltaSeconds, bCalling ? 12.f : 1.1f);
+    const float Gain = .18f * MusicGain * FMath::Clamp(MusicVolume.GetValueOnGameThread(), 0.f, 1.f);
+    if (!FMath::IsNearlyEqual(Homewind->VolumeMultiplier, Gain))
+        Homewind->SetVolumeMultiplier(Gain);
+
+    // Count the quiet interval from the end of the piece, once for all local listeners.
+    if (!Homewind->IsPlaying() && Listeners && Gain > 0.f && !bCalling)
+    {
+        QuietSeconds -= DeltaSeconds;
+        if (QuietSeconds <= 0.f)
+        {
+            Homewind->Play();
+            QuietSeconds = FMath::FRandRange(180.f, 300.f);
+        }
+    }
 }
 
 void AReedClearing::Tick(float DeltaSeconds)

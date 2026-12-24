@@ -23,11 +23,11 @@ For a return visit, run `KINWEAVE_DATA="/path/printed/earlier" tools/reedwake wo
 
 > Spend a few minutes here however you like. You can stop whenever you want.
 >
-> **Both players (separate windows):** Move with WASD. Look with the mouse. Hold LeftShift to Sprint on foot (or tap for Gust Surge in flight). Space jumps (or Wingbeat in flight). E interacts (picks up the ball, gathers reeds/forage even while mounted, picks up or places a rush mat, or mounts a wyrm). X dismounts the wyrm. Left-click throws the ball. Right-click kicks a loose ball (or Gust Surge in flight). Tab opens the Character & Wyrm Pane. Esc closes the pane or opens the Game Menu.
+> **Both players (separate windows):** Move with WASD. Look with the mouse. Hold LeftShift to Sprint on foot (or tap for Gust Surge in flight). Space jumps (or Wingbeat in flight). E interacts (picks up the ball, gathers reeds/forage even while mounted, picks up or places a rush mat, or mounts a wyrm). H calls your wyrm. X dismounts the wyrm. Left-click throws the ball. Right-click kicks a loose ball (or Gust Surge in flight). Tab opens the Character & Wyrm Pane. Esc closes the pane or opens the Game Menu.
 >
-> **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. Hold RCtrl to Sprint on foot (or tap for Gust Surge in flight). RightShift jumps (or Wingbeat in flight). U interacts. M dismounts the wyrm. O throws. P kicks a loose ball. Backspace opens the Character & Wyrm Pane.
+> **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. Hold RCtrl to Sprint on foot (or tap for Gust Surge in flight). RightShift jumps (or Wingbeat in flight). U interacts. N calls your wyrm. M dismounts the wyrm. O throws. P kicks a loose ball. Backspace opens the Character & Wyrm Pane.
 >
-> **Gamepad (if used):** Left stick moves (L3 toggles Sprint). Right stick looks. Y/Triangle jumps. A/Cross interacts. DPad Down dismounts. RB/RT throws. B/Circle/LB kicks a loose ball.
+> **Gamepad (if used):** Left stick moves (L3 toggles Sprint). Right stick looks. Y/Triangle jumps. A/Cross interacts. DPad Up calls your wyrm. DPad Down dismounts. RB/RT throws. B/Circle/LB kicks a loose ball.
 >
 > Press **F1** at any time to toggle the top-left shortcut card and top-right activity tracker.
 
@@ -45,6 +45,8 @@ Let players talk. If someone gets stuck, give just enough help to continue and r
 8. Note whether players spot the open northern bank and woven pennants on the Launch Cliff, mount a wyrm (`E`), dismount (`X`), and discover the fjord's ridge-lift ribbons and ascending mist-ring thermals without prompting.
 
 9. Does the first gatherer recognize where the reed went? Watch who weaves it, who notices the opening and what they do next. Record whether the pair tries the ball again, makes up a rule or simply moves on.
+
+After free play, have one partner sound the horn and step away. Can the other tell where the wyrm will land? Try a call during the flute passage. Check whether both players can hear the signal and still hear the wind after it fades.
 
 For a separate **return visit**, stop after gathering with `First Basket · gathered` visible in the private harness. Restart the world and Unreal, then let a different visitor explore. Do they understand that someone left a strand for them? Check for two marked boxes after weaving. Retrieve the ball with E, wait for it to lift, face the basket from a few metres away and left-click. A kick or a wide throw should leave the timeline at 2/3. A basket should scatter seeds, check the last box for both partners and restore at 3/3 after a restart. Keep this directed check separate from free play.
 

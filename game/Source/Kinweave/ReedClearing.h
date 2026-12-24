@@ -32,6 +32,7 @@ class KINWEAVE_API AReedClearing : public AActor
 
 public:
     AReedClearing();
+    void OnHornHeard() { HornRemaining = 4.f; }
 
     static EReedSurface SurfaceAt(UWorld* World, const FVector& Location);
     static FReedWind WindAt(const FVector& Location);
@@ -52,6 +53,12 @@ private:
     UPROPERTY(VisibleAnywhere, Category = "Reedwake|Wind")
     TObjectPtr<UAudioComponent> RidgeWind;
 
+    UPROPERTY(VisibleAnywhere, Category = "Reedwake|Music")
+    TObjectPtr<UAudioComponent> Homewind;
+
+    float QuietSeconds = 18.f;
+    float HornRemaining = 0.f;
+    float MusicGain = 1.f;
     float WindExposure = 0.f;
     bool bPlayingWind = false;
 

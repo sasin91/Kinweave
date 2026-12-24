@@ -65,6 +65,10 @@ The first [camp story](game-design.md#the-first-basket) connects river gathering
 
 Start with one visible wake and a practice throw. Keep steering in the rider’s hands. As in a TrinityCore map update, Unreal resolves the moving target, splash and catch together. Rust would only need the lasting invitation and homecoming. Settle rider identity across reconnects before persisting a friendship.
 
+## Camp experiment · [A place by the fire](game-design.md#a-place-by-the-fire)
+
+Try a free-form drum and flute exchange. Test whether a creature joining in makes the camp feel more welcoming, and whether a shared lift in morale changes play without becoming a pre-hunt routine. This is a proposal. The horn call and ambient score are already playable.
+
 ## Longer-term directions
 
 - **`read_wind` durable memory.** Mirror `sense_current` in Rust so a learned wind partner highlights subtler updrafts, spots high ridge forage and warns before downdraft shear without locking players into roles.

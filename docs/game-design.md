@@ -38,6 +38,15 @@ All three checkboxes stay visible in order under the F1 tracker, separate from i
 
 The proposed follow-up, [The Third Share](first-hunt.md), follows the golden seeds to Sora and Brine. A wyrm offers a hunting hammer. The first catch reveals why camp leaves a gap in the weave.
 
+## A place by the fire
+
+*Proposed jam session.* Someone starts tapping a frame drum by the fire. A friend answers on a reed flute. Pip tries to keep up, runs out of paws and starts using the tail. When the flute falls quiet, Moss whistles the last sound back. Leave a space and see who fills it.
+
+- Try a drum and a flute that can be picked up and put down like the ball. Let a player tap, hold or rest freely. A passerby can join, listen, dance or keep walking. A solo player can trade phrases with a companion.
+- Let the score fall quiet while people play. Leave the wind, the fire and the players audible. Keep the wyrm’s calling horn distinct so playing music never summons a mount.
+- Try **morale** as a shared change in behaviour. A wary companion might settle close enough to accept an invitation to play. Pip might bring the ball over unprompted. A quiet visit or familiar game can bring the same ease. Listening counts. Repetition adds no stacking bonuses or permanent bond.
+- Watch for the moment someone leaves a gap for another player. If the group feels it has to perform before every hunt, remove the advantage and keep the social reactions.
+
 ## What needs testing
 
 Moss is the first example of a shared experience changing future behaviour. There are two ways to miss it. Moss can inspect on the very first pickup, and after inspection both creatures chase. A player may only see a slower Pip. In the [first playtest](playtest.md), watch for a player changing a throw because of what they think a creature wants.

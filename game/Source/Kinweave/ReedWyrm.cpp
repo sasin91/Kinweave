@@ -1,12 +1,42 @@
 #include "ReedWyrm.h"
 
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 #include "ReedPlayer.h"
 #include "ReedShapes.h"
+
+namespace
+{
+FVector ApproachPoint(const FVector& Start, const FVector& End, double Arc, double Time)
+{
+    const double Progress = FMath::SmoothStep(0., 1., Time);
+    FVector Point = FMath::Lerp(Start, End, Progress);
+    Point.Z += 4.0 * Arc * Progress * (1.0 - Progress);
+    return Point;
+}
+
+bool HasClearApproach(const UWorld* World, const FVector& Start, const FVector& End, double Arc)
+{
+    // Sample the body along the arc once. Reedwake's solid terrain is stationary.
+    const FVector Chest(0, 0, 60);
+    const FCollisionObjectQueryParams Terrain(ECC_WorldStatic);
+    const FCollisionShape Body = FCollisionShape::MakeSphere(35.f);
+    FVector From = Start + Chest;
+    for (int32 Step = 1; Step <= 24; ++Step)
+    {
+        const FVector To = ApproachPoint(Start, End, Arc, Step / 24.0) + Chest;
+        if (World->SweepTestByObjectType(From, To, FQuat::Identity, Terrain, Body)) return false;
+        From = To;
+    }
+    return true;
+}
+}
 
 AReedWyrm::AReedWyrm()
 {
@@ -120,6 +150,7 @@ void AReedWyrm::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(AReedWyrm, Slot);
+    DOREPLIFETIME(AReedWyrm, Approach);
 }
 
 void AReedWyrm::Initialize(int32 InSlot)
@@ -149,17 +180,76 @@ APawn* AReedWyrm::GetRider() const
     return Cast<APawn>(GetAttachParentActor());
 }
 
+bool AReedWyrm::TrySummon(AReedPlayer* Caller)
+{
+    if (!HasAuthority() || !Slot || GetRider() || IsSummoned() || !IsValid(Caller) || Caller->IsMounted())
+        return false;
+
+    const UCharacterMovementComponent* Move = Caller->GetCharacterMovement();
+    const FVector Origin = Caller->GetActorLocation();
+    FHitResult Ground;
+    if (!Move || !Move->IsMovingOnGround() ||
+        !GetWorld()->LineTraceSingleByObjectType(Ground, Origin, Origin - FVector(0, 0, 175),
+            FCollisionObjectQueryParams(ECC_WorldStatic)) || !Move->IsWalkable(Ground))
+        return false;
+
+    // Fly to the original call site even if the caller walks away or disconnects.
+    TakeoffPoint = GetActorLocation();
+    LandingPoint = Ground.ImpactPoint;
+    const double Distance = FVector::Dist(TakeoffPoint, LandingPoint);
+    FlightArc = FMath::Clamp(Distance * .25, 235., 850.);
+    if (!HasClearApproach(GetWorld(), TakeoffPoint, LandingPoint, FlightArc))
+    {
+        // A bank or the launch cliff can block the low approach.
+        FlightArc = 1350.;
+        if (!HasClearApproach(GetWorld(), TakeoffPoint, LandingPoint, FlightArc)) return false;
+    }
+
+    LandingYaw = Caller->GetActorRotation().Yaw;
+    ApproachDuration = FMath::Max(2.2, 1.15 + (Distance + FlightArc) / 1350.);
+    ApproachElapsed = -.65f;
+    Summoner = Caller;
+    Approach = EReedApproach::Answering;
+    ForceNetUpdate();
+    return true;
+}
+
+void AReedWyrm::AdvanceApproach(float DeltaSeconds)
+{
+    ApproachElapsed += DeltaSeconds;
+    const float Time = FMath::Clamp(ApproachElapsed / ApproachDuration, 0.f, 1.f);
+    const FVector Heading = LandingPoint - TakeoffPoint;
+    const float AimYaw = (Time >= .7f || Heading.SizeSquared2D() < 1.) ? LandingYaw : Heading.Rotation().Yaw;
+    const float Yaw = FMath::FixedTurn(GetActorRotation().Yaw, AimYaw, 280.f * DeltaSeconds);
+    SetActorLocationAndRotation(ApproachPoint(TakeoffPoint, LandingPoint, FlightArc, Time), FRotator(0, Yaw, 0));
+    if (Time < 1.f)
+    {
+        Approach = Time >= .78f ? EReedApproach::Flaring :
+            Time > 0.f ? EReedApproach::Flying : EReedApproach::Answering;
+        return;
+    }
+
+    Approach = EReedApproach::Idle;
+    AReedPlayer* Caller = Summoner.Get();
+    Summoner.Reset();
+    ForceNetUpdate();
+    if (Caller) Caller->CompleteWyrmPickup(this);
+}
+
+bool AReedWyrm::CanMount(const APawn* Pawn) const
+{
+    if (IsSummoned() || GetRider() || !IsValid(Pawn)) return false;
+    const FVector Origin = Pawn->GetActorLocation();
+    const FVector Saddle = GetActorLocation() + FVector(0, 0, 82);
+    return FVector::DistSquared2D(Origin, Saddle) <= FMath::Square(320.) &&
+        FMath::Abs(Origin.Z - Saddle.Z) <= 165. &&
+        !GetWorld()->LineTraceTestByObjectType(Origin, Saddle, FCollisionObjectQueryParams(ECC_WorldStatic));
+}
+
 bool AReedWyrm::TryMount(APawn* Pawn)
 {
-    if (!HasAuthority() || GetRider() || !IsValid(Pawn))
-    {
-        return false;
-    }
-    if (FVector::Dist2D(Pawn->GetActorLocation(), GetActorLocation()) > 320.0)
-    {
-        return false;
-    }
-    AttachToActor(Pawn, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+    if (!HasAuthority() || !CanMount(Pawn)) return false;
+    if (!AttachToActor(Pawn, FAttachmentTransformRules::SnapToTargetNotIncludingScale)) return false;
     // Keep relative location and rotation calls separate per UE attachment convention.
     SetActorRelativeLocation(FVector(0.0, 0.0, -82.0));
     SetActorRelativeRotation(FRotator::ZeroRotator);
@@ -348,6 +438,7 @@ void AReedWyrm::BuildVisuals()
 void AReedWyrm::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (HasAuthority() && IsSummoned()) AdvanceApproach(DeltaSeconds);
     if (!Slot || !bBuilt || GetNetMode() == NM_DedicatedServer)
     {
         return;
@@ -355,7 +446,8 @@ void AReedWyrm::Tick(float DeltaSeconds)
 
     AnimTime += DeltaSeconds;
     const AReedPlayer* Rider = Cast<AReedPlayer>(GetRider());
-    const bool bAirborne = Rider != nullptr && Rider->FlightSpeed >= 200.f;
+    const bool bIncoming = Approach == EReedApproach::Flying || Approach == EReedApproach::Flaring;
+    const bool bAirborne = bIncoming || (Rider && Rider->FlightSpeed >= 200.f);
 
     float TargetSweep = 52.f;
     float TargetDihedral = 26.f;
@@ -373,7 +465,31 @@ void AReedWyrm::Tick(float DeltaSeconds)
     float TailFreq = 1.6f;
     float TailAmp = 4.5f;
 
-    if (bAirborne)
+    if (Approach == EReedApproach::Flying)
+    {
+        const float Beat = AnimTime * (Slot == 1 ? 11.f : 9.f);
+        TargetSweep = 10.f + 8.f * FMath::Sin(Beat);
+        TargetDihedral = 44.f * FMath::Cos(Beat);
+        TargetPitch = 12.f * FMath::Sin(Beat);
+        TargetOuterSweep = 9.f;
+        TargetOuterDihedral = 27.f * FMath::Cos(Beat - .8f);
+        TargetOuterPitch = 10.f * FMath::Sin(Beat - .8f);
+        TargetLegTuck = 58.f;
+        BodyHeaveZ = 8.f * FMath::Sin(Beat);
+        TailFreq = 4.f;
+    }
+    else if (Approach == EReedApproach::Flaring)
+    {
+        TargetSweep = -12.f;
+        TargetDihedral = 32.f;
+        TargetPitch = 22.f;
+        TargetOuterSweep = -6.f;
+        TargetOuterDihedral = 14.f;
+        TargetOuterPitch = 8.f;
+        TargetLegTuck = -28.f;
+        TargetBodyPitch = 12.f;
+    }
+    else if (bAirborne)
     {
         Bank = Rider->BankAngle;
         TargetBodyPitch = Rider->FlightPitch;
@@ -460,7 +576,7 @@ void AReedWyrm::Tick(float DeltaSeconds)
         TargetJawPitch = -FMath::Max(0.f, Breath) * 4.5f;
     }
 
-    const float InterpSpeed = (Rider && Rider->WingbeatVisualTimer > 0.f) ? 16.f : 6.f;
+    const float InterpSpeed = (bIncoming || (Rider && Rider->WingbeatVisualTimer > 0.f)) ? 16.f : 6.f;
     CurrentSweep = FMath::FInterpTo(CurrentSweep, TargetSweep, DeltaSeconds, InterpSpeed);
     CurrentDihedral = FMath::FInterpTo(CurrentDihedral, TargetDihedral, DeltaSeconds, InterpSpeed);
     CurrentWingPitch = FMath::FInterpTo(CurrentWingPitch, TargetPitch, DeltaSeconds, InterpSpeed);

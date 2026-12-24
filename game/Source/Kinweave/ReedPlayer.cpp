@@ -1,6 +1,7 @@
 #include "ReedPlayer.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -33,6 +34,8 @@
 #include "ReedForage.h"
 #include "ReedMat.h"
 #include "ReedWyrm.h"
+#include "Sound/SoundWave.h"
+#include "UObject/ConstructorHelpers.h"
 #include "TimerManager.h"
 #include "ReedGameMode.h"
 #include "ReedShapes.h"
@@ -67,6 +70,20 @@ AReedPlayer::AReedPlayer()
     HeadPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeadPivot"));
     HeadPivot->SetupAttachment(ChestPivot);
     HeadPivot->SetRelativeLocation(FVector(0.0, 0.0, 35.0));
+
+    Horn = CreateDefaultSubobject<USceneComponent>(TEXT("CallingHorn"));
+    Horn->SetupAttachment(HeadPivot);
+    Horn->SetRelativeLocation(FVector(13, 0, 7));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Call(TEXT("/Game/Audio/SW_WyrmCall.SW_WyrmCall"));
+    HornCall = CreateDefaultSubobject<UAudioComponent>(TEXT("HornCall"));
+    HornCall->SetupAttachment(HeadPivot);
+    HornCall->bAutoActivate = false;
+    HornCall->SetSound(Call.Object);
+    HornCall->SetVolumeMultiplier(.48f);
+    FSoundAttenuationSettings Range;
+    Range.AttenuationShapeExtents.X = 650.f;
+    Range.FalloffDistance = 6500.f;
+    HornCall->SetAttenuationOverrides(Range);
 
     CloakPivot = CreateDefaultSubobject<USceneComponent>(TEXT("CloakPivot"));
     CloakPivot->SetupAttachment(ChestPivot);
@@ -359,6 +376,14 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         return;
     }
 
+    if (HornPoseRemaining > 0.f)
+    {
+        HornPoseRemaining = MountedWyrm ? 0.f : FMath::Max(0.f, HornPoseRemaining - DeltaSeconds);
+        const float Raise = FMath::SmoothStep(0.f, .28f, FMath::Min(2.4f - HornPoseRemaining, HornPoseRemaining));
+        Horn->SetRelativeRotation(FRotator(-55.f + Raise * 67.f, 18.f, 0.f));
+        Horn->SetRelativeLocation(FVector(13, 0, 7) + FVector(12, 16, -32) * (1.f - Raise));
+        if (HornPoseRemaining <= 0.f) Horn->SetVisibility(false, true);
+    }
     ActionAnimTimer = FMath::Max(0.f, ActionAnimTimer - DeltaSeconds);
     const float ActionAlpha = ActionAnimTimer > 0.f ? FMath::Sin((ActionAnimTimer / 0.34f) * PI) : 0.f;
     const float TimeSec = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;
@@ -506,7 +531,19 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
             ? FMath::Sin(WalkPhase * 2.f) * 2.5f
             : FMath::Sin(TimeSec * 2.618f) * 1.2f;
 
-        if (HeldBall)
+        if (HornPoseRemaining > 0.f)
+        {
+            TargetChestYaw = 0.f;
+            TargetHeadYaw = 0.f;
+            // Left hand near the mouthpiece, right hand beneath the flared section.
+            TargetRightArmPitch = 83.f;
+            TargetRightElbow = 66.f;
+            TargetRightArmYaw = -34.f;
+            TargetLeftArmPitch = 81.f;
+            TargetLeftElbow = 66.f;
+            TargetLeftArmYaw = 52.f;
+        }
+        else if (HeldBall)
         {
             const bool bLowOffer = HeldBall->GetRootComponent() &&
                 HeldBall->GetRootComponent()->GetRelativeLocation().Z < 0.0;
@@ -848,6 +885,16 @@ void AReedPlayer::BeginPlay()
     const FLinearColor Flax(.96f, .88f, .72f);
     const FLinearColor HairColor = (Slot == 2) ? FLinearColor(.16f, .12f, .10f) : FLinearColor(.62f, .30f, .14f);
 
+    // A flared ox horn with a gilded lip. Parent it at the mouth so it follows head motion.
+    ReedShapes::TaperedLoft(this, Horn, FVector::ZeroVector, FRotator::ZeroRotator,
+        {{0,0,0}, {8,0,-1}, {18,0,-2}, {29,0,0}, {40,0,6}, {51,0,15}},
+        {{1.8,1.8}, {2.5,2.5}, {3,3}, {4.7,4.7}, {7,7}, {10,10}},
+        Flax, EReedMaterialPreset::SmoothSkin);
+    PartOn(Horn, {51,0,15}, {22,22,3}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"), FRotator(-51,0,0));
+    PartOn(Horn, {52.2,0,16}, {18,18,1}, DarkBoot, EReedMaterialPreset::TreeBark, TEXT("Cylinder"), FRotator(-51,0,0));
+    PartOn(Horn, {29,0,0}, {11,11,4}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"), FRotator(-70,0,0));
+    Horn->SetVisibility(false, true);
+
     // Heroic WoW-Norse V-taper torso + flared knee-length war-tunic skirt with baked dark-hem gradient!
     {
         TArray<FVector> TorsoC = { {0,0,-38}, {0,0,-22}, {0,0,-8}, {0,0,8}, {0,0,26}, {0,0,36} };
@@ -959,6 +1006,7 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
     Super::SetupPlayerInputComponent(Input);
     Input->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed, this, &AReedPlayer::Interact);
     Input->BindKey(EKeys::Gamepad_DPad_Down, IE_Pressed, this, &AReedPlayer::Dismount);
+    Input->BindKey(EKeys::Gamepad_DPad_Up, IE_Pressed, this, &AReedPlayer::CallWyrm);
     Input->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
     Input->BindKey(EKeys::Gamepad_RightTrigger, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
     Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
@@ -970,6 +1018,7 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
     {
         Input->BindKey(EKeys::U, IE_Pressed, this, &AReedPlayer::Interact);
         Input->BindKey(EKeys::M, IE_Pressed, this, &AReedPlayer::Dismount);
+        Input->BindKey(EKeys::N, IE_Pressed, this, &AReedPlayer::CallWyrm);
         Input->BindKey(EKeys::O, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
         Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
         Input->BindKey(EKeys::RightShift, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
@@ -981,6 +1030,7 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
     {
         Input->BindKey(EKeys::E, IE_Pressed, this, &AReedPlayer::Interact);
         Input->BindKey(EKeys::X, IE_Pressed, this, &AReedPlayer::Dismount);
+        Input->BindKey(EKeys::H, IE_Pressed, this, &AReedPlayer::CallWyrm);
         Input->BindKey(EKeys::LeftShift, IE_Pressed, this, &AReedPlayer::OnSprintOrSurgePressed);
         Input->BindKey(EKeys::LeftShift, IE_Released, this, &AReedPlayer::OnSprintReleased);
         Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
@@ -1581,6 +1631,80 @@ void AReedPlayer::ServerFlightAction_Implementation(EReedFlightAction Action)
     ForceNetUpdate();
 }
 
+void AReedPlayer::CallWyrm()
+{
+    if (!bGameMenuOpen) ServerPlay(EReedIntent::CallWyrm);
+}
+
+void AReedPlayer::SoundHorn_Implementation()
+{
+    if (GetNetMode() == NM_DedicatedServer) return;
+    HornPoseRemaining = 2.4f;
+    Horn->SetVisibility(true, true);
+    HornCall->Play();
+    for (TActorIterator<AReedClearing> It(GetWorld()); It; ++It) It->OnHornHeard();
+#if WITH_EDITOR
+    UE_LOG(LogTemp, Display, TEXT("ReedTest horn p%d"), Slot);
+#endif
+}
+
+void AReedPlayer::MountWyrm(AReedWyrm* Wyrm)
+{
+    if (MountedWyrm || !Wyrm || !Wyrm->TryMount(this)) return;
+    MountedWyrm = Wyrm;
+    MountBlendAlpha = 0.f;
+    bSprinting = false;
+    FlightSpeed = 0.f;
+    FlightPitch = 0.f;
+    Vigor = FMath::Max(Vigor, 2.f);
+    bTailwind = false;
+    BankAngle = 0.f;
+    WingbeatVisualTimer = 0.f;
+    DashQuirkTimer = 0.f;
+    bHasLastAimYaw = false;
+    bUseControllerRotationYaw = false;
+    GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+    bHasFlightOverlayState = false;
+    NextPlayAt = GetWorld()->GetTimeSeconds() + .25;
+    ForceNetUpdate();
+}
+
+void AReedPlayer::MountNearestWyrm()
+{
+    AReedWyrm* Nearest = nullptr;
+    double Best = 320.;
+    for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
+    {
+        const double Distance = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
+        if (Distance <= Best && It->CanMount(this))
+        {
+            Best = Distance;
+            Nearest = *It;
+        }
+    }
+    MountWyrm(Nearest);
+}
+
+void AReedPlayer::CompleteWyrmPickup(AReedWyrm* Wyrm)
+{
+    AReedGameMode* Mode = GetWorld()->GetAuthGameMode<AReedGameMode>();
+    if (!Mode || !Wyrm || Mode->GetCallPartner(this) != Wyrm || MountedWyrm ||
+        !GetCharacterMovement()->IsMovingOnGround() ||
+        FVector::Dist2D(GetActorLocation(), Wyrm->GetActorLocation()) > 160.) return;
+
+    // The rider may have picked something up after sounding the horn.
+    TArray<AActor*> Attached;
+    GetAttachedActors(Attached);
+    for (const AActor* Item : Attached)
+    {
+        if (Item->IsA<AReedBall>() || Item->IsA<AReedMat>()) return;
+    }
+    MountWyrm(Wyrm);
+#if WITH_EDITOR
+    if (MountedWyrm) UE_LOG(LogTemp, Display, TEXT("ReedTest pickup p%d wyrm=%d"), Slot, Wyrm->Slot);
+#endif
+}
+
 void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
 {
     const double Now = GetWorld()->GetTimeSeconds();
@@ -1598,6 +1722,19 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             HeldMat = *It;
             break;
         }
+    }
+
+    if (Intent == EReedIntent::CallWyrm)
+    {
+        if (MountedWyrm || HeldMat || (Ball && Ball->GetHolder() == this) || Now < NextCallAt) return;
+        AReedWyrm* Partner = Mode->GetCallPartner(this);
+        if (Partner && Partner->TrySummon(this))
+        {
+            NextCallAt = Now + 10.;
+            NextPlayAt = Now + 2.4;
+            SoundHorn();
+        }
+        return;
     }
 
     if (Intent == EReedIntent::Dismount)
@@ -1654,40 +1791,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             NextPlayAt = Now + .25;
             return;
         }
-        AReedWyrm* NearestWyrm = nullptr;
-        double BestWyrmDist = 320.0;
-        for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
-        {
-            if (It->GetRider()) continue;
-            const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
-            if (Dist <= BestWyrmDist)
-            {
-                BestWyrmDist = Dist;
-                NearestWyrm = *It;
-            }
-        }
-        if (NearestWyrm && NearestWyrm->TryMount(this))
-        {
-            MountedWyrm = NearestWyrm;
-            MountBlendAlpha = 0.f;
-            bSprinting = false;
-            FlightSpeed = 0.f;
-            FlightPitch = 0.f;
-            Vigor = FMath::Max(Vigor, 2.f);
-            bTailwind = false;
-            BankAngle = 0.f;
-            WingbeatVisualTimer = 0.f;
-            DashQuirkTimer = 0.f;
-            bHasLastAimYaw = false;
-            bUseControllerRotationYaw = false;
-            if (UCharacterMovementComponent* Move = GetCharacterMovement())
-            {
-                Move->SetMovementMode(MOVE_Flying);
-            }
-            bHasFlightOverlayState = false;
-            NextPlayAt = Now + .25;
-            ForceNetUpdate();
-        }
+        MountNearestWyrm();
         return;
     }
 
@@ -1703,40 +1807,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
         {
             return;
         }
-        AReedWyrm* NearestWyrm = nullptr;
-        double BestDist = 320.0;
-        for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
-        {
-            if (It->GetRider()) continue;
-            const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
-            if (Dist <= BestDist)
-            {
-                BestDist = Dist;
-                NearestWyrm = *It;
-            }
-        }
-        if (NearestWyrm && NearestWyrm->TryMount(this))
-        {
-            MountedWyrm = NearestWyrm;
-            MountBlendAlpha = 0.f;
-            bSprinting = false;
-            FlightSpeed = 0.f;
-            FlightPitch = 0.f;
-            Vigor = FMath::Max(Vigor, 2.f);
-            bTailwind = false;
-            BankAngle = 0.f;
-            WingbeatVisualTimer = 0.f;
-            DashQuirkTimer = 0.f;
-            bHasLastAimYaw = false;
-            bUseControllerRotationYaw = false;
-            if (UCharacterMovementComponent* Move = GetCharacterMovement())
-            {
-                Move->SetMovementMode(MOVE_Flying);
-            }
-            bHasFlightOverlayState = false;
-            NextPlayAt = Now + .25;
-            ForceNetUpdate();
-        }
+        MountNearestWyrm();
         return;
     }
 
@@ -1831,6 +1902,46 @@ void AReedPlayer::SmokeStep()
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
+    }
+
+    if (Scenario.StartsWith(TEXT("call-")))
+    {
+        for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
+        {
+            if (!bSawIncomingWyrm && It->IsSummoned() && It->GetActorLocation().Z > 120.)
+            {
+                bSawIncomingWyrm = true;
+                UE_LOG(LogTemp, Display, TEXT("ReedTest incoming wyrm=%d"), It->Slot);
+            }
+        }
+        if (Scenario == TEXT("call-watch")) return;
+        ++Samples;
+        if (Samples == 24 || Samples == 25) CallWyrm();
+        if (Scenario == TEXT("call-walk"))
+        {
+            if (Samples == 29)
+            {
+                SmokeMovePoint = GetActorLocation() + FVector(0, -850, 0);
+                bHasSmokeMovePoint = true;
+            }
+            if (Samples == 94 && !MountedWyrm)
+                UE_LOG(LogTemp, Display, TEXT("ReedTest horn-left p%d"), Slot);
+        }
+        else if (MountedWyrm)
+        {
+            if (++PhaseTicks == 1)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest horn-mounted p%d wyrm=%d"), Slot, MountedWyrm->Slot);
+            }
+            if (PhaseTicks == 6) CallWyrm();
+            if (PhaseTicks == 12) Dismount();
+        }
+        else if (PhaseTicks >= 12)
+        {
+            PhaseTicks = 0;
+            UE_LOG(LogTemp, Display, TEXT("ReedTest horn-dismounted p%d"), Slot);
+        }
+        return;
     }
 
     if (Scenario.StartsWith(TEXT("basket-")))

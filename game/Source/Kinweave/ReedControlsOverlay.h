@@ -104,7 +104,7 @@ private:
     static constexpr int32 NumBasketSteps = 3;
     static constexpr int32 NumStatBars = 4;
     static constexpr int32 NumVigorOrbs = 3;
-    static constexpr int32 NumMenuControlsRows = 9;
+    static constexpr int32 NumMenuControlsRows = 10;
     static constexpr float StatBarTrackWidth = 188.f;
     static constexpr float SpeedGaugeTrackWidth = 158.f;
 
@@ -224,6 +224,7 @@ private:
     TSharedPtr<STextBlock> AbilityKeyWingbeatText;
     TSharedPtr<STextBlock> AbilityKeySurgeText;
     TSharedPtr<STextBlock> AbilityKeyMountText;
+    TSharedPtr<STextBlock> AbilityKeyHornText;
     TSharedPtr<SBorder> QuirkPillBorder;
     TSharedPtr<STextBlock> QuirkHeaderText;
     TSharedPtr<STextBlock> QuirkActiveBadge;

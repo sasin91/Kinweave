@@ -5,7 +5,17 @@
 #include "ReedWyrm.generated.h"
 
 class APawn;
+class AReedPlayer;
 class USceneComponent;
+
+UENUM()
+enum class EReedApproach : uint8
+{
+    Idle,
+    Answering,
+    Flying,
+    Flaring
+};
 
 UENUM(BlueprintType)
 enum class EReedDashQuirk : uint8
@@ -52,6 +62,9 @@ public:
     void Initialize(int32 InSlot);
     FReedWyrmProfile GetProfile() const;
     APawn* GetRider() const;
+    bool TrySummon(AReedPlayer* Caller);
+    bool IsSummoned() const { return Approach != EReedApproach::Idle; }
+    bool CanMount(const APawn* Pawn) const;
     bool TryMount(APawn* Pawn);
     void Dismount(APawn* Pawn);
 
@@ -65,6 +78,19 @@ private:
     void OnRep_Slot();
 
     void BuildVisuals();
+    void AdvanceApproach(float DeltaSeconds);
+
+    // The server owns the path. Clients animate the replicated flight phase and movement.
+    UPROPERTY(Replicated)
+    EReedApproach Approach = EReedApproach::Idle;
+
+    TWeakObjectPtr<AReedPlayer> Summoner;
+    FVector TakeoffPoint = FVector::ZeroVector;
+    FVector LandingPoint = FVector::ZeroVector;
+    double FlightArc = 0.0;
+    float LandingYaw = 0.f;
+    float ApproachElapsed = 0.f;
+    float ApproachDuration = 0.f;
 
     UPROPERTY()
     TObjectPtr<USceneComponent> Root;

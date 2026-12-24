@@ -34,6 +34,7 @@ public:
     virtual void Logout(AController* Player) override;
 
     AReedBasket* GetBasket() const { return Basket; }
+    AReedWyrm* GetCallPartner(const AReedPlayer* Player) const;
     void OnBasketScored(int32 Slot);
     bool TryGather(AReedPlayer* Player);
     bool TryWeave(AReedPlayer* Player);

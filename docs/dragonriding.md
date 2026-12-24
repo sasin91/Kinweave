@@ -36,6 +36,7 @@ Separate windows (`local`, `host`, `join`, `offline`) keep identical camera-stee
 | Action | Separate windows (`local`, `host`, `join`, `offline`) | `local --split` (Player 2) | Gamepad |
 | --- | --- | --- | --- |
 | Interact (retrieve / forage / mat / mount `AReedWyrm`) | `E` | `U` | `A` / Cross |
+| [Call wyrm](unreal.md#the-wyrm-horn-and-homewind) on foot | `H` | `N` | `DPad Up` |
 | Dismount `AReedWyrm` | `X` | `M` | `DPad Down` |
 | Steer pitch / bank | Mouse look | Arrow keys | Right stick |
 | Launch / `Wingbeat` climb | `Space` | `RightShift` | `Y` / Triangle |

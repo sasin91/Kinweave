@@ -791,6 +791,17 @@ TSharedRef<SWidget> SReedControlsOverlay::BuildCharacterPane()
                     .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
                     .ColorAndOpacity(ReedHudPalette::CreamText)
                 ]
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(8.f, 0.f, 6.f, 0.f))
+                [
+                    MakeKeycapPill(TEXT("H"), &AbilityKeyHornText)
+                ]
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+                [
+                    SNew(STextBlock)
+                    .Text(FText::FromString(TEXT("Call wyrm")))
+                    .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+                    .ColorAndOpacity(ReedHudPalette::CreamText)
+                ]
             ]
 
             // Quirk pill
@@ -1432,6 +1443,7 @@ void SReedControlsOverlay::UpdateGameMenu()
         TEXT("WASD / Mouse"),
         TEXT("Space"),
         TEXT("E"),
+        TEXT("H / D-pad Up"),
         TEXT("X"),
         TEXT("LMB / RMB"),
         TEXT("LeftShift"),
@@ -1443,6 +1455,7 @@ void SReedControlsOverlay::UpdateGameMenu()
         TEXT("IJKL / Arrows"),
         TEXT("RightShift"),
         TEXT("U"),
+        TEXT("N / D-pad Up"),
         TEXT("M"),
         TEXT("O / P"),
         TEXT("RightCtrl"),
@@ -1454,6 +1467,7 @@ void SReedControlsOverlay::UpdateGameMenu()
         TEXT("Move / Look"),
         TEXT("Jump / Wingbeat"),
         TEXT("Interact (ball, mat, forage, mount)"),
+        TEXT("Call wyrm with horn (on foot)"),
         TEXT("Dismount wyrm"),
         TEXT("Throw / Kick (Surge in flight)"),
         TEXT("Sprint (on foot) / Gust Surge"),
@@ -1501,10 +1515,11 @@ void SReedControlsOverlay::SetCharacterPaneVisible(bool bVisible)
 
 void SReedControlsOverlay::SetFlightStatus(bool bMounted, float Vigor, bool bTailwind, bool bUseSplitScreenKeys)
 {
+    const bool bMountChanged = CachedState.bMounted != bMounted;
     CachedState.bMounted = bMounted;
     CachedState.Vigor = Vigor;
     CachedState.bTailwind = bTailwind;
-    if (CachedState.bUseSplitScreenKeys != bUseSplitScreenKeys)
+    if (bMountChanged || CachedState.bUseSplitScreenKeys != bUseSplitScreenKeys)
     {
         CachedState.bUseSplitScreenKeys = bUseSplitScreenKeys;
         UpdateControlsChrome();
@@ -1549,10 +1564,13 @@ void SReedControlsOverlay::UpdateControlsChrome()
     }
     if (ControlLineTexts[2].IsValid())
     {
-        ControlLineTexts[2]->SetText(FText::FromString(
-            bAltKeys
-                ? TEXT("RCtrl Surge \u00b7 M Dismount \u00b7 F1 Hide")
-                : TEXT("Shift Surge \u00b7 X Dismount \u00b7 F1 Hide")));
+        const TCHAR* OnFoot = bAltKeys
+            ? TEXT("RCtrl Sprint \u00b7 N Call wyrm")
+            : TEXT("Shift Sprint \u00b7 H Call wyrm");
+        const TCHAR* Riding = bAltKeys
+            ? TEXT("RCtrl Surge \u00b7 M Dismount")
+            : TEXT("Shift Surge \u00b7 X Dismount");
+        ControlLineTexts[2]->SetText(FText::FromString(CachedState.bMounted ? Riding : OnFoot));
     }
 }
 
@@ -1706,6 +1724,10 @@ void SReedControlsOverlay::UpdateCharacterPane()
     if (AbilityKeyMountText.IsValid())
     {
         AbilityKeyMountText->SetText(FText::FromString(bAltKeys ? TEXT("U / M") : TEXT("E / X")));
+    }
+    if (AbilityKeyHornText.IsValid())
+    {
+        AbilityKeyHornText->SetText(FText::FromString(bAltKeys ? TEXT("N") : TEXT("H")));
     }
 
     const bool bQuirkActive = bHasWyrm && CachedState.bDashQuirkActive;

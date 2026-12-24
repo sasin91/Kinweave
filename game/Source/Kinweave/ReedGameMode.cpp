@@ -328,6 +328,12 @@ AReedPlayer* AReedGameMode::GetPlayerForSlot(int32 Slot) const
     return Cast<AReedPlayer>(Seats[Slot - 1]->GetPawn());
 }
 
+AReedWyrm* AReedGameMode::GetCallPartner(const AReedPlayer* Player) const
+{
+    if (!IsValid(Player) || Player != GetPlayerForSlot(Player->Slot)) return nullptr;
+    return Wyrms[Player->Slot - 1];
+}
+
 void AReedGameMode::RefreshMenuOptions(int32 Slot)
 {
     if (Slot < 1 || Slot > 2) return;

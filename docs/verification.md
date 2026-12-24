@@ -2,7 +2,7 @@
 
 ## Unreal network test
 
-Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specific suite names: `persistence`, `split`, `dual`, `latency`, `pip_tap`, `clearing_m3`, `current_m4`, `windriding`, `locomotion_m6`, `basket_m7`). Each suite uses its own ephemeral Rust world, disposable ports and headless Unreal processes on loopback. Logs go to `game/Saved/ReedTest/`.
+Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specific suite names: `persistence`, `split`, `dual`, `latency`, `pip_tap`, `clearing_m3`, `current_m4`, `windriding`, `wyrm_call`, `locomotion_m6`, `basket_m7`). Each suite uses its own ephemeral Rust world, disposable ports and headless Unreal processes on loopback. Logs go to `game/Saved/ReedTest/`.
 
 - **`persistence`:** Passed on Linux with Unreal 5.9.0. Both clients observed the same holder and Moss inspecting. Restarting Rust restored revision 1 without releasing the ball. Disconnecting the holder released it. The returning player kicked and both clients observed the ball move and Moss chase. Restarting Unreal restored revision 2. Both clients then saw Pip nudge and chase a throw. The final save held two memories per creature at revision 4, with zero `"Skipped unsaved observation"` log lines on both servers and no `ReedTest p2 crouch` or `ReedTest p2 tap` lines (Moss unchanged).
 - **`split` (Milestone 1 — passed):** Runs one headless process with `-KinweaveSplitScreen` and `-ReedTest=split`. Verified both local players joined (`Joined p1`, `Joined p2`), agreed on the initial contest winner (`1`), completed a bidirectional pass (`ReedTest p1 pass-complete`, `ReedTest p2 pass-complete`), logged guest removal while holding (`ReedTest split-guest-removed`), recovered the dropped ball with `p1` (`ReedTest p1 recovered-after-drop`), had zero skipped saves and committed revision 6.
@@ -20,6 +20,12 @@ Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specif
   - adding server-authoritative `RuneStoneCol0..3` `UBoxComponent` collision shared with the 4 `RuneStone` monoliths, replacing scrolling `WindMist` runestone strips with mossy plinths + inlaid Elder Futhark Norse strokes (`CarvedRune`), and refining Launch Ramp braziers with `CarvedRune` ember beds/cores.
   Live Vulkan visual inspection is still needed to verify normals, shading, emissive runes, volumetric clouds, brazier glow and silhouettes.
 - **`basket_m7` (Milestone 7)** passed. Player 1 gathered a reed, Rust stopped and player 2 joined while weaving was paused. After reconnect both saw the woven basket at revision 2. A kick and a wide throw left it woven. Player 2 sank the next shot. Both clients saw seeds and the scored stage at revision 8. After restarting Rust and Unreal, player 1 scored again. Only the pickup and throw advanced the revision to 10 and bonds stayed at [2, 2]. The offline solo run completed all three steps without changing the save. A separate solo run also scored at a 30 FPS cap.
+
+- **`wyrm_call`** checks that two clients see Brine approach and receive one accepted horn signal through repeated calls. It checks pickup, dismount, walking away from Sora and unchanged Rust progress. This headless test checks events. To capture both horn poses in the two Slate windows, run from the project root and look for `pip-view.png` and `moss-view.png` in `game/Saved/ReedTest/`. Close the game after both riders dismount.
+
+```sh
+"${UE_ROOT:-/opt/unreal-engine}/Engine/Binaries/Linux/UnrealEditor" "$PWD/game/Kinweave.uproject" /Engine/Maps/Entry -game -windowed -ResX=1280 -ResY=720 -KinweaveDualWindow -KinweaveOffline -ReedTest=call-ride -ReedCheckViews
+```
 
 ### Wind audio
 

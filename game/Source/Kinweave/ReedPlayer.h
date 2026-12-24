@@ -8,6 +8,7 @@ enum class EReedSaveStatus : uint8;
 class AReedBasket;
 class AReedMat;
 class AReedWyrm;
+class UAudioComponent;
 class SReedControlsOverlay;
 class UCameraComponent;
 class USpringArmComponent;
@@ -22,6 +23,7 @@ enum class EReedIntent : uint8
     Kick,
     Mat,
     Mount,
+    CallWyrm,
     Dismount
 };
 
@@ -92,6 +94,11 @@ public:
     void ToggleMount();
 
     UFUNCTION(BlueprintCallable, Category = "Windriding")
+    void CallWyrm();
+
+    void CompleteWyrmPickup(AReedWyrm* Wyrm);
+
+    UFUNCTION(BlueprintCallable, Category = "Windriding")
     void Dismount();
 
     UFUNCTION(BlueprintCallable, Category = "Windriding")
@@ -129,6 +136,21 @@ protected:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 private:
+    UFUNCTION(NetMulticast, Unreliable)
+    void SoundHorn();
+
+    void MountWyrm(AReedWyrm* Wyrm);
+    void MountNearestWyrm();
+
+    UPROPERTY()
+    TObjectPtr<UAudioComponent> HornCall;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> Horn;
+
+    double NextCallAt = 0;
+    float HornPoseRemaining = 0.f;
+
     UFUNCTION(Server, Reliable)
     void ServerPlay(EReedIntent Intent);
 
@@ -327,6 +349,7 @@ private:
     int32 Samples = 0;
     int32 LastHolder = -1;
     int32 LastBasketStage = -1;
+    bool bSawIncomingWyrm = false;
     bool bSawFlight = false;
     ESmokePhase SmokePhase = ESmokePhase::WaitPlayers;
     int32 PhaseTicks = 0;

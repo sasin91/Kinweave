@@ -715,6 +715,42 @@ def test_basket_m7():
             assert_absent(solo[1], ("Reedwake ready at", "Reconnecting to"))
 
 
+def test_wyrm_call():
+    """Two clients see one accepted call. A rider who walks away stays on foot."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(name="wyrm-call-rust")
+            port = read_rust_port(rust)
+            host, address = session.server(0, port, name="wyrm-call-server")
+            watcher = session.client(address, "wyrm-watcher", "call-watch")
+            rider = session.client(address, "wyrm-caller", "call-ride")
+            for peer in (watcher, rider):
+                wait_for(peer, "ReedTest incoming wyrm=2")
+            wait_for(rider, "ReedTest horn-mounted p2 wyrm=2")
+            wait_for(rider, "ReedTest horn-dismounted p2")
+
+            # Count after dismount to catch both a rapid repeat and a call from the saddle.
+            for peer in (watcher, rider):
+                wait_for_count(peer, "ReedTest horn p2", 1)
+            wait_for_count(host, "ReedTest pickup p2 wyrm=2", 1)
+            assert_absent(host[1], ("ReedTest pickup p1",))
+            assert_no_skipped_saves(host[1])
+            for peer in (rider, watcher, host):
+                stop(peer[0])
+
+            host, address = session.server(0, port, name="wyrm-walk-server")
+            walker = session.client(address, "wyrm-walker", "call-walk")
+            wait_for(walker, "ReedTest horn p1")
+            wait_for(walker, "ReedTest incoming wyrm=1")
+            wait_for(walker, "ReedTest horn-left p1")
+            assert_absent(host[1], ("ReedTest pickup p1",))
+            assert_no_skipped_saves(host[1])
+
+        save = read_save(world)
+        assert save is None or save["revision"] == 0, "Calling a wyrm changed the Rust world"
+
+
 def test_dual_render():
     """Verify both real Slate windows on Vulkan, including the guest scene capture."""
     with Session(None) as session:
@@ -778,6 +814,7 @@ def main():
         "windriding": test_windriding,
         "locomotion_m6": test_locomotion_m6,
         "basket_m7": test_basket_m7,
+        "wyrm_call": test_wyrm_call,
     }
     requested = sys.argv[1:] or list(suites)
     # Opt in separately on hosts with a Vulkan-capable GPU.
