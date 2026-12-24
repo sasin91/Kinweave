@@ -484,16 +484,43 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
 FReedVrykulAnimState AReedPlayer::GetVrykulAnimState() const
 {
     FReedVrykulAnimState Out;
-    Out.GroundSpeed = static_cast<float>(GetVelocity().Size2D());
-    Out.bSprinting = bSprinting;
-    Out.bFalling = GetCharacterMovement() && GetCharacterMovement()->IsFalling();
+    const FTransform& Skel = GetMesh()->GetComponentTransform();
+    const float GroundZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FloorGap;
+    const USceneComponent* Hips[] = { LeftLeg, RightLeg };
+    const USceneComponent* Knees[] = { LeftShin, RightShin };
+    const USceneComponent* Shoulders[] = { LeftArm, RightArm };
+    const USceneComponent* Forearms[] = { LeftForearm, RightForearm };
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const FVector Sole = GetSoleLocation(Side == 0);
+        Out.Soles[Side] = Skel.InverseTransformPosition(Sole);
+        // Flat on the ground, then trailing with the shin as it lifts.
+        const float Lifted = FMath::Clamp(static_cast<float>(Sole.Z - GroundZ) / 14.f, 0.f, 1.f);
+        const float Shin = Hips[Side]->GetRelativeRotation().Pitch + Knees[Side]->GetRelativeRotation().Pitch;
+        Out.FootPitch[Side] = FMath::Clamp(Shin * 0.7f, -55.f, 25.f) * Lifted;
+        Out.Arms[Side] = Shoulders[Side]->GetRelativeRotation();
+        Out.Elbows[Side] = Forearms[Side]->GetRelativeRotation().Pitch;
+    }
+    Out.Chest = ChestPivot->GetRelativeRotation();
+    if (const AReedInstrument* Instrument = GetHeldInstrument())
+    {
+        Out.bPlaying = true;
+        FVector Left(-3, -6, -6), Right(12, 6, -6);
+        if (Instrument->GetKind() == EReedInstrumentKind::Drum)
+        {
+            // Left hand on the hoop. The right falls to the middle or out to the rim.
+            Left = FVector(2, -25, -3);
+            Right = FVector(-3, Instrument->WasLastNoteHigh() ? 27 : 17, FMath::Lerp(20.f, 7.f, Instrument->GetStrike()));
+        }
+        const FTransform& Held = Instrument->GetActorTransform();
+        Out.Hands[0] = Skel.InverseTransformPosition(Held.TransformPosition(Left));
+        Out.Hands[1] = Skel.InverseTransformPosition(Held.TransformPosition(Right));
+    }
     Out.bMounted = (MountedWyrm != nullptr);
     Out.bFastGlide = (bTailwind && FlightSpeed >= 1350.f);
     Out.bBlowingHorn = (HornPoseRemaining > 0.f);
-    Out.ActionAnimKind = ActionAnimKind;
-    Out.ActionAlpha = ActionAnimTimer > 0.f ? FMath::Sin((ActionAnimTimer / 0.34f) * PI) : 0.f;
-    Out.HeadYaw = CurrentHeadYaw;
-    Out.CarryBob = FMath::Sin(WalkPhase * 2.f) * (Out.GroundSpeed > 15.f ? 2.5f : 0.f);
+    Out.HeadYaw = HeadPivot->GetRelativeRotation().Yaw;
+    Out.CarryBob = FMath::Sin(WalkPhase * 2.f) * (GetVelocity().Size2D() > 15.0 ? 2.5f : 0.f);
 
     TArray<AActor*> Attached;
     GetAttachedActors(Attached);

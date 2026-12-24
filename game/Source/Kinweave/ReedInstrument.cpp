@@ -170,12 +170,12 @@ bool AReedInstrument::TryPickUp(AReedPlayer* Player)
     AttachToActor(Player, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
     if (Kind == EReedInstrumentKind::Drum)
     {
-        SetActorRelativeLocation(FVector(42, -6, 16));
+        SetActorRelativeLocation(FVector(37, -6, 22));
         SetActorRelativeRotation(FRotator(-50.f, 0.f, 0.f));
     }
     else
     {
-        SetActorRelativeLocation(FVector(34, 0, 28));
+        SetActorRelativeLocation(FVector(40, 0, 58));
         SetActorRelativeRotation(FRotator(-50.f, 0.f, 0.f));
     }
     // The holder's connection may now call the note RPCs.

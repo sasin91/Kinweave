@@ -9,17 +9,23 @@ class UAnimSequence;
 
 struct FReedVrykulAnimState
 {
-    float GroundSpeed = 0.f;
-    bool bSprinting = false;
-    bool bFalling = false;
+    // Mesh space, from the same gait that keeps the feet planted. Left first.
+    FVector Soles[2] = { FVector::ZeroVector, FVector::ZeroVector };
+    float FootPitch[2] = { 0.f, 0.f };
+    // Swing of each hanging arm, then the elbow. Pitch is forward and yaw is right.
+    FRotator Arms[2] = { FRotator::ZeroRotator, FRotator::ZeroRotator };
+    float Elbows[2] = { 0.f, 0.f };
+    FRotator Chest = FRotator::ZeroRotator;
+    // Wrists on an instrument, in mesh space.
+    bool bPlaying = false;
+    FVector Hands[2] = { FVector::ZeroVector, FVector::ZeroVector };
+    float PlayAlpha = 0.f;
     bool bMounted = false;
     bool bFastGlide = false;
     bool bCarryingBall = false;
     bool bBallLowOffer = false;
     bool bCarryingMat = false;
     bool bBlowingHorn = false;
-    uint8 ActionAnimKind = 0; // 0=None, 1=Throw, 2=Kick, 3=Interact
-    float ActionAlpha = 0.f;
     float HeadYaw = 0.f;
     float CarryBob = 0.f;
     float AnimTime = 0.f;
@@ -32,9 +38,6 @@ struct FReedVrykulAnimProxy : public FAnimInstanceProxy
 
     FReedVrykulAnimState State;
     TObjectPtr<UAnimSequence> IdleSeq = nullptr;
-    TObjectPtr<UAnimSequence> WalkSeq = nullptr;
-    TObjectPtr<UAnimSequence> JogSeq = nullptr;
-    TObjectPtr<UAnimSequence> FallSeq = nullptr;
 
     virtual bool Evaluate(FPoseContext& Output) override;
 };
@@ -60,15 +63,8 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UAnimSequence> IdleSeq;
 
-    UPROPERTY(Transient)
-    TObjectPtr<UAnimSequence> WalkSeq;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UAnimSequence> JogSeq;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UAnimSequence> FallSeq;
-
     FReedVrykulAnimProxy Proxy;
     float AnimClock = 0.f;
+    float PlayAlpha = 0.f;
+    FVector LastHands[2] = { FVector::ZeroVector, FVector::ZeroVector };
 };

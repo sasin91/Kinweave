@@ -6,6 +6,7 @@
 #include "BoneContainer.h"
 #include "BonePose.h"
 #include "ReedPlayer.h"
+#include "TwoBoneIK.h"
 
 namespace
 {
@@ -26,7 +27,61 @@ void ApplyCSDelta(FCSPose<FCompactPose>& CSPose, const FBoneContainer& BoneConta
     FTransform BoneCS = CSPose.GetComponentSpaceTransform(CompactIdx);
     const FQuat Delta(Axis.GetSafeNormal(), FMath::DegreesToRadians(AngleDeg));
     BoneCS.SetRotation((Delta * BoneCS.GetRotation()).GetNormalized());
-    CSPose.SetComponentSpaceTransform(CompactIdx, BoneCS);
+    // Bones below this one follow, whatever order the deltas are applied in.
+    CSPose.SafeSetCSBoneTransforms({ FBoneTransform(CompactIdx, BoneCS) });
+}
+
+FCompactPoseBoneIndex FindBone(const FBoneContainer& Bones, FName Name)
+{
+    const int32 Index = Bones.GetPoseBoneIndexForBoneName(Name);
+    return Index == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+}
+
+void SolveLimb(FCSPose<FCompactPose>& CSPose, const FBoneContainer& Bones, const FName (&Names)[3],
+    const FVector& Target, const FVector& Bend, float EndPitch)
+{
+    const FCompactPoseBoneIndex Index[3] = { FindBone(Bones, Names[0]), FindBone(Bones, Names[1]), FindBone(Bones, Names[2]) };
+    if (!Index[0].IsValid() || !Index[1].IsValid() || !Index[2].IsValid()) return;
+    FTransform Root = CSPose.GetComponentSpaceTransform(Index[0]);
+    FTransform Joint = CSPose.GetComponentSpaceTransform(Index[1]);
+    FTransform End = CSPose.GetComponentSpaceTransform(Index[2]);
+    AnimationCore::SolveTwoBoneIK(Root, Joint, End, (Root.GetLocation() + Target) * 0.5 + Bend, Target, false, 1.0, 1.0);
+    End.SetRotation((FQuat(FVector::XAxisVector, FMath::DegreesToRadians(EndPitch)) * End.GetRotation()).GetNormalized());
+    CSPose.SafeSetCSBoneTransforms({ FBoneTransform(Index[0], Root), FBoneTransform(Index[1], Joint), FBoneTransform(Index[2], End) });
+}
+
+const FName LegBones[2][3] = { { "thigh_l", "calf_l", "foot_l" }, { "thigh_r", "calf_r", "foot_r" } };
+const FName ArmBones[2][3] = { { "upperarm_l", "lowerarm_l", "hand_l" }, { "upperarm_r", "lowerarm_r", "hand_r" } };
+
+// Puts the ankles over the gait's soles, lowering the pelvis just enough for both legs to reach.
+void PoseLegs(FCSPose<FCompactPose>& CSPose, const FBoneContainer& Bones, const FReedVrykulAnimState& State)
+{
+    const FCompactPoseBoneIndex Pelvis = FindBone(Bones, "pelvis");
+    if (!Pelvis.IsValid()) return;
+    FVector Ankles[2];
+    double Drop = 0.0;
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const FCompactPoseBoneIndex Hip = FindBone(Bones, LegBones[Side][0]);
+        const FCompactPoseBoneIndex Knee = FindBone(Bones, LegBones[Side][1]);
+        const FCompactPoseBoneIndex Foot = FindBone(Bones, LegBones[Side][2]);
+        if (!Hip.IsValid() || !Knee.IsValid() || !Foot.IsValid()) return;
+        const FVector HipAt = CSPose.GetComponentSpaceTransform(Hip).GetLocation();
+        const FVector KneeAt = CSPose.GetComponentSpaceTransform(Knee).GetLocation();
+        const FVector FootAt = CSPose.GetComponentSpaceTransform(Foot).GetLocation();
+        // The idle clip stands on the ground, so its ankle height is the thickness of the foot.
+        Ankles[Side] = State.Soles[Side] + FVector(0.0, 0.0, FootAt.Z);
+        const double Reach = 0.985 * (FVector::Dist(HipAt, KneeAt) + FVector::Dist(KneeAt, FootAt));
+        const double Across = FMath::Min(FVector::Dist2D(HipAt, Ankles[Side]), Reach);
+        Drop = FMath::Max(Drop, HipAt.Z - Ankles[Side].Z - FMath::Sqrt(Reach * Reach - Across * Across));
+    }
+    FTransform PelvisCS = CSPose.GetComponentSpaceTransform(Pelvis);
+    PelvisCS.AddToTranslation(FVector(0.0, 0.0, -FMath::Min(Drop, 25.0)));
+    CSPose.SafeSetCSBoneTransforms({ FBoneTransform(Pelvis, PelvisCS) });
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        SolveLimb(CSPose, Bones, LegBones[Side], Ankles[Side], FVector(0.0, 60.0, 0.0), State.FootPitch[Side]);
+    }
 }
 }
 
@@ -40,22 +95,7 @@ void UReedVrykulAnimInstance::EnsureSequences()
     {
         IdleSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"));
     }
-    if (!WalkSeq)
-    {
-        WalkSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.MF_Unarmed_Walk_Fwd"));
-    }
-    if (!JogSeq)
-    {
-        JogSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd"));
-    }
-    if (!FallSeq)
-    {
-        FallSeq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Fall_Loop.MM_Fall_Loop"));
-    }
     Proxy.IdleSeq = IdleSeq;
-    Proxy.WalkSeq = WalkSeq;
-    Proxy.JogSeq = JogSeq;
-    Proxy.FallSeq = FallSeq;
 }
 
 void UReedVrykulAnimInstance::NativeInitializeAnimation()
@@ -81,8 +121,15 @@ void UReedVrykulAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
     {
         State = Player->GetVrykulAnimState();
     }
-    const float Rate = (State.bSprinting && !State.bMounted && !State.bFalling) ? 1.25f : 1.0f;
-    AnimClock += DeltaSeconds * Rate;
+    AnimClock += DeltaSeconds;
+    PlayAlpha = FMath::FInterpConstantTo(PlayAlpha, State.bPlaying ? 1.f : 0.f, DeltaSeconds, 5.f);
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        // Let go from the last grip rather than from the feet.
+        if (State.bPlaying) LastHands[Side] = State.Hands[Side];
+        else State.Hands[Side] = LastHands[Side];
+    }
+    State.PlayAlpha = FMath::SmoothStep(0.f, 1.f, PlayAlpha);
     State.AnimTime = AnimClock;
     Proxy.State = State;
 }
@@ -90,13 +137,7 @@ void UReedVrykulAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 bool FReedVrykulAnimProxy::Evaluate(FPoseContext& Output)
 {
     const FBoneContainer& BoneContainer = Output.Pose.GetBoneContainer();
-    UAnimSequence* ActiveSeq = IdleSeq;
-    if (!State.bMounted)
-    {
-        if (State.bFalling && FallSeq) ActiveSeq = FallSeq;
-        else if (State.GroundSpeed > 340.f && JogSeq) ActiveSeq = JogSeq;
-        else if (State.GroundSpeed > 18.f && WalkSeq) ActiveSeq = WalkSeq;
-    }
+    UAnimSequence* ActiveSeq = IdleSeq; // Everything that travels comes from the gait.
 
     if (ActiveSeq)
     {
@@ -146,6 +187,19 @@ bool FReedVrykulAnimProxy::Evaluate(FPoseContext& Output)
     }
     else
     {
+        PoseLegs(CSPose, BoneContainer, State);
+        ApplyCSDelta(CSPose, BoneContainer, TEXT("spine_03"), AxisYaw, State.Chest.Yaw);
+        ApplyCSDelta(CSPose, BoneContainer, TEXT("spine_03"), AxisFwdTilt, -State.Chest.Pitch);
+        const bool bRightBusy = State.bBlowingHorn || State.bCarryingBall || State.bCarryingMat;
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            if (Side == 0 ? State.bCarryingBall : bRightBusy) continue;
+            const float Free = 1.f - State.PlayAlpha;
+            ApplyCSDelta(CSPose, BoneContainer, ArmBones[Side][0], AxisFwdTilt, State.Arms[Side].Pitch * Free);
+            ApplyCSDelta(CSPose, BoneContainer, ArmBones[Side][0], AxisYaw, State.Arms[Side].Yaw * Free);
+            ApplyCSDelta(CSPose, BoneContainer, ArmBones[Side][1], AxisFwdTilt, State.Elbows[Side] * Free);
+        }
+
         if (State.bBlowingHorn)
         {
             ApplyCSDelta(CSPose, BoneContainer, TEXT("upperarm_r"), AxisFwdTilt, 78.f);
@@ -183,23 +237,16 @@ bool FReedVrykulAnimProxy::Evaluate(FPoseContext& Output)
             ApplyCSDelta(CSPose, BoneContainer, TEXT("lowerarm_r"), AxisFwdTilt, 42.f);
         }
 
-        if (State.ActionAlpha > 0.f)
+        if (State.PlayAlpha > 0.f)
         {
-            if (State.ActionAnimKind == 1) // Throw swing
+            for (int32 Side = 0; Side < 2; ++Side)
             {
-                ApplyCSDelta(CSPose, BoneContainer, TEXT("spine_03"), AxisYaw, -16.f * State.ActionAlpha);
-                ApplyCSDelta(CSPose, BoneContainer, TEXT("upperarm_r"), AxisFwdTilt, 72.f * State.ActionAlpha);
-                ApplyCSDelta(CSPose, BoneContainer, TEXT("lowerarm_r"), AxisFwdTilt, 18.f * State.ActionAlpha);
-            }
-            else if (State.ActionAnimKind == 2) // Kick swing
-            {
-                ApplyCSDelta(CSPose, BoneContainer, TEXT("thigh_r"), AxisFwdTilt, 64.f * State.ActionAlpha);
-                ApplyCSDelta(CSPose, BoneContainer, TEXT("calf_r"), AxisFwdTilt, 12.f * State.ActionAlpha);
-            }
-            else if (State.ActionAnimKind == 3 && !State.bCarryingBall && !State.bCarryingMat && !State.bBlowingHorn)
-            {
-                ApplyCSDelta(CSPose, BoneContainer, TEXT("upperarm_r"), AxisFwdTilt, 44.f * State.ActionAlpha);
-                ApplyCSDelta(CSPose, BoneContainer, TEXT("lowerarm_r"), AxisFwdTilt, 18.f * State.ActionAlpha);
+                const FCompactPoseBoneIndex Hand = FindBone(BoneContainer, ArmBones[Side][2]);
+                if (!Hand.IsValid()) continue;
+                const FVector Hanging = CSPose.GetComponentSpaceTransform(Hand).GetLocation();
+                // Elbows point down and out.
+                SolveLimb(CSPose, BoneContainer, ArmBones[Side], FMath::Lerp(Hanging, State.Hands[Side], State.PlayAlpha),
+                    FVector(Side == 0 ? 30.0 : -30.0, -15.0, -45.0), 0.f);
             }
         }
     }

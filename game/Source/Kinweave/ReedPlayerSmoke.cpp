@@ -1,6 +1,7 @@
 #include "ReedPlayer.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/MeshComponent.h"
@@ -76,13 +77,17 @@ struct FSoleProbe
     double Time = 0;
     double MinHeight = 1000;
     double MaxHeight = -1000;
+    bool bDrawn = false;
 
     void Sample(const AReedPlayer* Player, float DeltaSeconds)
     {
         for (int32 Foot = 0; Foot < 2; ++Foot)
         {
             const bool bPlanted = Player->IsFootPlanted(Foot == 0);
-            const FVector Sole = Player->GetSoleLocation(Foot == 0);
+            // The drawn foot when there is a body to draw, otherwise the gait's own sole.
+            const FVector Sole = bDrawn
+                ? Player->GetMesh()->GetBoneLocation(Foot == 0 ? TEXT("foot_l") : TEXT("foot_r"))
+                : Player->GetSoleLocation(Foot == 0);
             if (bPlanted && bDown[Foot])
             {
                 Path += FVector::Dist2D(Sole, Last[Foot]);
@@ -152,6 +157,7 @@ struct AReedPlayer::FSmokeProbe
     int32 Corrections = 0;
     FVector Mark = FVector::ZeroVector;
     FSoleProbe Soles;
+    FSoleProbe DrawnFeet;
     FBallProbe Ball;
 
     // Watcher
@@ -288,11 +294,19 @@ void AReedPlayer::SmokeFeel(APlayerController* PC, float DeltaSeconds)
     case 3: // A steady walk in a straight line across the grass.
         if (P.Due(0)) SmokeKey(PC, EKeys::W, true);
         if (P.T >= .7) P.Soles.Sample(this, DeltaSeconds);
+        if (P.T >= .7 && GetMesh()->GetSkeletalMeshAsset())
+        {
+            P.DrawnFeet.bDrawn = true;
+            P.DrawnFeet.Sample(this, DeltaSeconds);
+        }
         if (P.T < 2.4) return;
         SmokeKey(PC, EKeys::W, false);
         UE_LOG(LogTemp, Display,
             TEXT("ReedTest feel-soles speed=%.0f stances=%d planted-time=%.2f planted-speed=%.1f worst-drift=%.2f height=%.2f..%.2f"),
             Speed, P.Soles.Stances, P.Soles.Time, P.Soles.Speed(), P.Soles.WorstDrift, P.Soles.MinHeight, P.Soles.MaxHeight);
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-drawn p%d stances=%d planted-speed=%.1f worst-drift=%.2f height=%.2f..%.2f head=%s"),
+            Slot, P.DrawnFeet.Stances, P.DrawnFeet.Speed(), P.DrawnFeet.WorstDrift, P.DrawnFeet.MinHeight, P.DrawnFeet.MaxHeight,
+            *GetActorTransform().InverseTransformPosition(GetMesh()->GetBoneLocation(TEXT("head"))).ToString());
         P.Next();
         break;
     case 4: // Hold sprint to full speed, then toggle it while changing direction.

@@ -401,12 +401,14 @@ void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
                 if (AReedGameMode* Mode = World->GetAuthGameMode<AReedGameMode>()) Mode->CheckOptions(Page);
             }), 2.f, false);
         }
+        float CheckAt = 4.f;
+        FParse::Value(FCommandLine::Get(), TEXT("ReedCheckAt="), CheckAt);
         FTimerHandle Timer;
         World->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, World]()
         {
             CheckReedView(World->GetGameViewport()->GetWindow(), TEXT("pip-view"));
             CheckReedView(GuestSlateWindow, TEXT("moss-view"));
-        }), 4.f, false);
+        }), CheckAt, false);
     }
 #endif
 }

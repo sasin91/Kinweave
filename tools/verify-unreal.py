@@ -1101,6 +1101,25 @@ def test_window_close():
         assert wait_for_regex(host, r"ReedTest left (.*)", timeout=180).group(1).strip() == "bodies=0 seats=0"
 
 
+def test_player_model():
+    """The drawn characters' feet stay where the gait plants them. Needs a renderer, since headless runs draw no body."""
+    with Session(None) as session:
+        dual = session.unreal(
+            "player-model", "/Engine/Maps/Entry", "-game", "-KinweaveDualWindow", "-KinweaveOffline",
+            "-ReedTest=feel-run", render=True,
+        )
+        for slot in (1, 2):
+            wait_for(dual, f"ReedTest feel-drawn p{slot}", timeout=180)
+        text = dual[1].read_text(errors="replace")
+    check = Checks()
+    for slot in (1, 2):
+        feet = dict(readings(text, f"feel-drawn p{slot}"))[""]
+        check.that(feet["stances"] >= 6, f"p{slot}: {feet['stances']:.0f} drawn stances")
+        check.that(0 <= feet["planted-speed"] <= 46, f"p{slot}: planted foot slides at {feet['planted-speed']} cm/s")
+        check.that(feet["worst-drift"] <= 10, f"p{slot}: worst stance drifts {feet['worst-drift']} cm")
+    check.finish()
+
+
 def test_options():
     """Choose low graphics and quieter music, then read them back in a new process and draw each tab."""
     suffix = f"OptionsCheck{os.getpid()}"
@@ -1184,6 +1203,7 @@ def main():
     suites["dual_render"] = test_dual_render
     suites["wind_audio"] = test_wind_audio
     suites["options"] = test_options
+    suites["player_model"] = test_player_model
     suites["window_close"] = test_window_close
     unknown = [name for name in requested if name not in suites]
     if unknown:

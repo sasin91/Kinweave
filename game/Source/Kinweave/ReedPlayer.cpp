@@ -659,6 +659,8 @@ void AReedPlayer::BuildVrykulVisuals()
     Skel->SetSkeletalMesh(SkelMesh);
     Skel->SetRelativeScale3D(MeshScale);
     Skel->SetAnimInstanceClass(UReedVrykulAnimInstance::StaticClass());
+    // Pose after this frame's gait, or the feet trail the ground by a frame.
+    Skel->AddTickPrerequisiteActor(this);
     Skel->HideBoneByName(TEXT("head"), PBO_None);
 
     // Override UE mannequin materials with Vrykul hammered steel, oiled leather & clan tunics.

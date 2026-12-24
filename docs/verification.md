@@ -42,9 +42,21 @@ A dual-window Vulkan check with a disposable woven save showed both players at 2
 
 A separate Vulkan run captured [the connected client view](reedwake.png). The test invokes the same Blueprint-callable actions as the input bindings. Live-display two-player control feel, physical gamepad hardware (no physical controller was connected on the test host), WAN play and a packaged dedicated server remain unverified.
 
+### Movement, zoom and playing together
+
+These run by default without a GPU:
+
+- `locomotion_feel` checks facing, aim, planted soles, predicted sprint and the jump arc under 120 ms of lag, with a second client watching.
+- `camera_zoom` checks the zoom limits, the separate riding distance and the wheel with the menu open.
+- `jam` checks that both clients hear each drum and flute note once, note limits against a forged client, what a held instrument blocks, 10% packet loss, leaving with an instrument and split-screen.
+
+`player_model` needs a Vulkan host. It checks that the drawn characters' feet stay planted in a straight walk.
+
+With 120 ms of lag that varies by 30 ms, a partner's feet slide at about 210 cm/s on the watching screen. `locomotion_feel` prints this but does not fail on it.
+
 ### Options and closing windows
 
-Two more suites need a Vulkan host. Run them by name:
+These suites need a Vulkan host. Run them by name:
 
 - `options` saves a Low preset, 75% render scale, 25% music, more brightness and a 1024×576 window, then checks that two new processes load and apply them. It uses a disposable settings folder and draws the Graphics and Sound tabs in both windows to `game/Saved/ReedTest/options-*.png`.
 - `window_close` closes the guest window and, separately, a networked client's window. Each player's body and seat must be gone afterwards.
