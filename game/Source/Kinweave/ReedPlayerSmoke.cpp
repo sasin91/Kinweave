@@ -20,6 +20,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
@@ -31,7 +32,11 @@
 #include "ReedControlsOverlay.h"
 #include "ReedCreature.h"
 #include "ReedBasket.h"
+#include "ReedCameraRig.h"
 #include "ReedForage.h"
+#include "ReedInstrument.h"
+#include "ReedJam.h"
+#include "ReedLocomotion.h"
 #include "ReedMat.h"
 #include "ReedWyrm.h"
 #include "Sound/SoundWave.h"
@@ -41,6 +46,827 @@
 #include "ReedShapes.h"
 
 #if WITH_EDITOR
+namespace
+{
+void SmokeKey(APlayerController* PC, const FKey& Key, bool bDown)
+{
+    PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
+}
+
+void SmokeTap(APlayerController* PC, const FKey& Key)
+{
+    SmokeKey(PC, Key, true);
+    SmokeKey(PC, Key, false);
+}
+
+double YawGap(double A, double B)
+{
+    return FMath::Abs(FRotator::NormalizeAxis(A - B));
+}
+
+// How far a sole travels over the ground between the first and last frame of each stance.
+struct FSoleProbe
+{
+    FVector Start[2] = {};
+    FVector Last[2] = {};
+    bool bDown[2] = {};
+    int32 Stances = 0;
+    double WorstDrift = 0;
+    double Path = 0;
+    double Time = 0;
+    double MinHeight = 1000;
+    double MaxHeight = -1000;
+
+    void Sample(const AReedPlayer* Player, float DeltaSeconds)
+    {
+        for (int32 Foot = 0; Foot < 2; ++Foot)
+        {
+            const bool bPlanted = Player->IsFootPlanted(Foot == 0);
+            const FVector Sole = Player->GetSoleLocation(Foot == 0);
+            if (bPlanted && bDown[Foot])
+            {
+                Path += FVector::Dist2D(Sole, Last[Foot]);
+                Time += DeltaSeconds;
+                WorstDrift = FMath::Max(WorstDrift, FVector::Dist2D(Sole, Start[Foot]));
+            }
+            else if (bPlanted)
+            {
+                Start[Foot] = Sole;
+                ++Stances;
+            }
+            if (bPlanted)
+            {
+                MinHeight = FMath::Min(MinHeight, Sole.Z);
+                MaxHeight = FMath::Max(MaxHeight, Sole.Z);
+            }
+            Last[Foot] = Sole;
+            bDown[Foot] = bPlanted;
+        }
+    }
+    void Lift() { bDown[0] = bDown[1] = false; }
+    double Speed() const { return Time > 0 ? Path / Time : -1; }
+};
+
+// Direction of a released ball. A throw is read well clear of the hands, because a client first blends the
+// ball from where it was holding it to where the server released it. A kicked ball stops sooner.
+struct FBallProbe
+{
+    FVector From = FVector::ZeroVector;
+    FVector Near = FVector::ZeroVector;
+    bool bNear = false;
+    double Clear = 120;
+
+    bool Sample(const FVector& At, double& OutYaw)
+    {
+        const double Away = FVector::Dist2D(At, From);
+        if (!bNear && Away >= Clear)
+        {
+            bNear = true;
+            Near = At;
+        }
+        if (!bNear || FVector::Dist2D(At, Near) < 250.) return false;
+        OutYaw = (At - Near).Rotation().Yaw;
+        return true;
+    }
+};
+}
+
+struct AReedPlayer::FSmokeProbe
+{
+    FString Mode;
+    int32 Step = 0;
+    double T = 0;     // Since the step began.
+    double PrevT = -1;
+    bool bNewStep = true;
+    double NextTry = 0;
+    int32 Tries = 0;
+    int32 Leg = 0;
+    double Worst = 0;
+    double Travel = 0;
+    double Peak = 0;
+    double BaseZ = 0;
+    double Aim = 0;
+    double BodyGap = 0;
+    bool bFlag = false;
+    bool bGaveUp = false;
+    int32 Corrections = 0;
+    FVector Mark = FVector::ZeroVector;
+    FSoleProbe Soles;
+    FBallProbe Ball;
+
+    // Watcher
+    int32 SprintStarts = 0;
+    bool bLastSprint = false;
+    double SteadyYaw = 0;
+    double SteadyFor = 0;
+    int32 FacingSamples = 0;
+    int32 Quarter = -1;
+    double Recent = 0;
+    double Held = 0;
+    int32 RecentSamples = 0;
+    int32 HeldSamples = 0;
+    double StepMiss = 0;
+    double WorstStepMiss = 0;
+    int32 StepSamples = 0;
+    bool bBallPlayed = false;
+    bool bSawHeld = false;
+
+    // Jam
+    bool bBaseline = false;
+    bool bSounding = false;
+    double SpanStart = 0;
+    double HolderGoneAt = -1;
+
+    void Restart()
+    {
+        T = 0;
+        bNewStep = true;
+    }
+    void Next()
+    {
+        ++Step;
+        Restart();
+        NextTry = 0;
+        Tries = 0;
+        Worst = Travel = Peak = 0;
+        bFlag = false;
+    }
+    bool Due(double At) const { return PrevT < At && T >= At; }
+    bool Every(double Interval)
+    {
+        if (T < NextTry) return false;
+        NextTry = T + Interval;
+        ++Tries;
+        return true;
+    }
+};
+
+bool AReedPlayer::SmokeSteer(const FVector& Point, double StopAt)
+{
+    const FVector To = (Point - GetActorLocation()) * FVector(1, 1, 0);
+    if (To.Size() <= StopAt) return true;
+    AddMovementInput(To.GetSafeNormal(), 1.f);
+    return false;
+}
+
+void AReedPlayer::SmokeFrame(float DeltaSeconds)
+{
+    APlayerController* PC = GetController<APlayerController>();
+    if (!Probe || !PC || !IsLocallyControlled()) return;
+    if (Probe->bNewStep)
+    {
+        Probe->bNewStep = false;
+        Probe->PrevT = -DeltaSeconds;
+    }
+    else
+    {
+        Probe->PrevT = Probe->T;
+        Probe->T += DeltaSeconds;
+    }
+    if (Probe->Mode == TEXT("feel-run")) SmokeFeel(PC, DeltaSeconds);
+    else if (Probe->Mode == TEXT("feel-watch")) SmokeFeelWatch(DeltaSeconds);
+    else if (Probe->Mode == TEXT("zoom")) SmokeZoom(PC);
+    else SmokeJam(PC);
+}
+
+void AReedPlayer::SmokeFeel(APlayerController* PC, float DeltaSeconds)
+{
+    FSmokeProbe& P = *Probe;
+    TActorIterator<AReedBall> Balls(GetWorld());
+    if (!Balls) return;
+    AReedBall* Ball = *Balls;
+    UReedLocomotion* Move = GetLocomotion();
+    const double Body = GetActorRotation().Yaw;
+    const double Speed = GetVelocity().Size2D();
+    const double Heading = GetVelocity().Rotation().Yaw;
+    const FKey Keys[] = { EKeys::D, EKeys::S, EKeys::A, EKeys::W };
+    const TCHAR* Names[] = { TEXT("right"), TEXT("back"), TEXT("left"), TEXT("ahead") };
+
+    switch (P.Step)
+    {
+    case 0: // Both players in, and joining corrections behind us.
+    {
+        int32 Players = 0;
+        for (TActorIterator<AReedPlayer> It(GetWorld()); It; ++It) Players += It->Slot > 0;
+        if (Players < 2) P.T = 0;
+        if (P.T < 1.5) return;
+        P.Aim = Body;
+        P.Mark = GetActorLocation();
+        P.Next();
+        break;
+    }
+    case 1: // Stand still while the camera goes all the way round.
+        PC->SetControlRotation(FRotator(0, P.Aim + 180. * P.T, 0));
+        P.Worst = FMath::Max(P.Worst, YawGap(Body, P.Aim));
+        if (P.T < 2.) return;
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-orbit body-turned=%.2f moved=%.2f"),
+            P.Worst, FVector::Dist2D(GetActorLocation(), P.Mark));
+        P.Leg = 0;
+        P.Next();
+        break;
+    case 2: // A square with the camera held still: right, back, left, ahead.
+        PC->SetControlRotation(FRotator(0, 180, 0));
+        if (P.Due(0)) SmokeKey(PC, Keys[P.Leg], true);
+        if (P.T >= .6)
+        {
+            P.Worst = FMath::Max(P.Worst, YawGap(Body, Heading));
+            P.Travel = YawGap(Heading, 180.);
+        }
+        if (P.T < .9) return;
+        SmokeKey(PC, Keys[P.Leg], false);
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-run %s camera-to-travel=%.1f body-to-travel=%.2f speed=%.0f"),
+            Names[P.Leg], P.Travel, P.Worst, Speed);
+        ++P.Leg;
+        if (P.Leg < 4)
+        {
+            P.Restart();
+            P.Worst = 0;
+            return;
+        }
+        P.Next();
+        break;
+    case 3: // A steady walk in a straight line across the grass.
+        if (P.Due(0)) SmokeKey(PC, EKeys::W, true);
+        if (P.T >= .7) P.Soles.Sample(this, DeltaSeconds);
+        if (P.T < 2.4) return;
+        SmokeKey(PC, EKeys::W, false);
+        UE_LOG(LogTemp, Display,
+            TEXT("ReedTest feel-soles speed=%.0f stances=%d planted-time=%.2f planted-speed=%.1f worst-drift=%.2f height=%.2f..%.2f"),
+            Speed, P.Soles.Stances, P.Soles.Time, P.Soles.Speed(), P.Soles.WorstDrift, P.Soles.MinHeight, P.Soles.MaxHeight);
+        P.Next();
+        break;
+    case 4: // Hold sprint to full speed, then toggle it while changing direction.
+        PC->SetControlRotation(FRotator::ZeroRotator);
+        if (P.Due(0))
+        {
+            P.Corrections = Move->GetCorrectionCount();
+            SmokeKey(PC, EKeys::W, true);
+            SmokeKey(PC, EKeys::LeftShift, true);
+        }
+        P.Peak = FMath::Max(P.Peak, Speed);
+        if (P.T >= 1.2)
+        {
+            const int32 Toggle = FMath::FloorToInt32((P.T - 1.2) / .3);
+            if (Toggle >= P.Tries)
+            {
+                P.Tries = Toggle + 1;
+                SmokeKey(PC, EKeys::LeftShift, Toggle % 2 != 0);
+            }
+            const int32 Leg = FMath::FloorToInt32((P.T - 1.2) / 1.1) % 2;
+            if ((Leg == 1) != P.bFlag)
+            {
+                P.bFlag = !P.bFlag;
+                SmokeKey(PC, EKeys::W, !P.bFlag);
+                SmokeKey(PC, EKeys::S, P.bFlag);
+            }
+        }
+        if (P.T < 7.2) return;
+        for (const FKey& Key : { EKeys::W, EKeys::S, EKeys::LeftShift }) SmokeKey(PC, Key, false);
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-sprint peak=%.0f toggles=%d"), P.Peak, P.Tries);
+        P.Next();
+        break;
+    case 5: // Leave time for corrections still in flight.
+        if (P.T < .8) return;
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-corrections during-sprint=%d since-join=%d"),
+            Move->GetCorrectionCount() - P.Corrections, Move->GetCorrectionCount());
+        P.Leg = 0;
+        P.Next();
+        break;
+    case 6: // One standing jump and one on the run.
+        if (P.Due(0))
+        {
+            P.BaseZ = GetActorLocation().Z;
+            P.Travel = 0;
+            if (P.Leg == 1) SmokeKey(PC, EKeys::W, true);
+        }
+        if (P.Due(.3)) SmokeKey(PC, EKeys::SpaceBar, true);
+        if (P.Due(.5)) SmokeKey(PC, EKeys::SpaceBar, false);
+        P.Peak = FMath::Max(P.Peak, GetActorLocation().Z - P.BaseZ);
+        if (Move->IsFalling()) P.Travel += DeltaSeconds;
+        if (P.T < 1.6) return;
+        SmokeKey(PC, EKeys::W, false);
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-jump %s apex=%.1f air=%.3f"),
+            P.Leg ? TEXT("running") : TEXT("standing"), P.Peak, P.Travel);
+        if (++P.Leg < 2)
+        {
+            P.Restart();
+            P.Peak = 0;
+            return;
+        }
+        P.Next();
+        break;
+    case 7: // Run at the loose ball with the camera looking back the other way, then kick.
+    {
+        const double ToBall = (Ball->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+        if (!P.bFlag && FVector::Dist2D(Ball->GetActorLocation(), GetActorLocation()) > 260.) P.Aim = ToBall + 160.;
+        PC->SetControlRotation(FRotator(0, P.Aim, 0));
+        if (P.T > 8. && !P.bGaveUp)
+        {
+            P.bGaveUp = true;
+            UE_LOG(LogTemp, Error, TEXT("ReedTest gave-up: feel never reached the ball"));
+        }
+        if (P.T < .6 || !SmokeSteer(Ball->GetActorLocation(), 130.)) return;
+        P.BodyGap = YawGap(Body, P.Aim);
+        P.Ball = {};
+        P.Ball.From = Ball->GetActorLocation();
+        SmokeTap(PC, EKeys::RightMouseButton);
+        P.Next();
+        break;
+    }
+    case 8:
+    case 13:
+    {
+        double Yaw = 0;
+        const bool bFound = !Ball->GetHolder() && P.Ball.Sample(Ball->GetActorLocation(), Yaw);
+        if (!bFound && P.T < 2.5) return;
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-%s body-to-camera=%.1f ball-to-camera=%.2f"),
+            P.Step == 8 ? TEXT("kick") : TEXT("throw"), P.BodyGap, bFound ? YawGap(Yaw, P.Aim) : 999.);
+        P.Next();
+        break;
+    }
+    case 9: // Fetch the ball and let it rise into both hands.
+        if (Ball->GetHolder() == this)
+        {
+            P.Leg = 0;
+            P.Next();
+            return;
+        }
+        if (P.T > 20. && !P.bGaveUp)
+        {
+            P.bGaveUp = true;
+            UE_LOG(LogTemp, Error, TEXT("ReedTest gave-up: feel never held the ball"));
+        }
+        PC->SetControlRotation(FRotator(0, (Ball->GetActorLocation() - GetActorLocation()).Rotation().Yaw, 0));
+        if (SmokeSteer(Ball->GetActorLocation(), 120.) && P.Every(.4)) SmokeTap(PC, EKeys::E);
+        break;
+    case 10: // Head for open grass so the strafes stay clear of the banks.
+        if (P.T > 10. && !P.bGaveUp)
+        {
+            P.bGaveUp = true;
+            UE_LOG(LogTemp, Error, TEXT("ReedTest gave-up: feel could not carry the ball"));
+        }
+        if (!SmokeSteer(FVector(-600, 0, 0), 80.) || P.T < 1.) return;
+        P.Next();
+        break;
+    case 11: // The same square, now with hands full.
+        PC->SetControlRotation(FRotator(0, 0, 0));
+        if (P.Due(.5)) SmokeKey(PC, Keys[P.Leg], true);
+        if (P.T >= 1.1)
+        {
+            P.Worst = FMath::Max(P.Worst, YawGap(Body, 0.));
+            P.Travel = YawGap(Heading, 0.);
+        }
+        if (P.T < 1.4) return;
+        SmokeKey(PC, Keys[P.Leg], false);
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-carry %s camera-to-travel=%.1f body-to-camera=%.2f speed=%.0f held=%d"),
+            Names[P.Leg], P.Travel, P.Worst, Speed, Ball->GetHolder() == this);
+        if (++P.Leg < 4)
+        {
+            P.T = .5 - DeltaSeconds; // The camera is already settled.
+            P.PrevT = P.T;
+            P.Worst = 0;
+            return;
+        }
+        P.Next();
+        break;
+    case 12: // Whip the camera round and throw before the body can follow.
+        if (P.T < .5)
+        {
+            PC->SetControlRotation(FRotator(0, 180, 0));
+            return;
+        }
+        if (!P.bFlag)
+        {
+            P.bFlag = true;
+            P.Aim = 10.;
+            PC->SetControlRotation(FRotator(0, P.Aim, 0));
+            return; // One frame, so the yaw has been on this player's screen.
+        }
+        P.BodyGap = YawGap(Body, P.Aim);
+        P.Ball = {};
+        P.Ball.Clear = 350;
+        P.Ball.From = Ball->GetActorLocation();
+        SmokeTap(PC, EKeys::LeftMouseButton);
+        P.Next();
+        break;
+    case 14:
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-done corrections=%d"), Move->GetCorrectionCount());
+        P.Next();
+        break;
+    default:
+        break;
+    }
+}
+
+void AReedPlayer::SmokeFeelWatch(float DeltaSeconds)
+{
+    // Everything here comes from the server. The runner cannot influence it locally.
+    FSmokeProbe& P = *Probe;
+    TActorIterator<AReedBall> Balls(GetWorld());
+    AReedPlayer* Runner = nullptr;
+    for (TActorIterator<AReedPlayer> It(GetWorld()); It; ++It)
+    {
+        if (*It != this) Runner = *It;
+    }
+    if (!Balls || !Runner || P.Step > 0) return;
+
+    const double Speed = Runner->GetVelocity().Size2D();
+    if (Runner->bSprinting && !P.bLastSprint) ++P.SprintStarts;
+    P.bLastSprint = Runner->bSprinting;
+    if (Runner->bSprinting) P.Peak = FMath::Max(P.Peak, Speed);
+    if (Balls->GetActorLocation().Size2D() > 60.) P.bBallPlayed = true;
+
+    const double Heading = Runner->GetVelocity().Rotation().Yaw;
+    if (Speed < 300. || YawGap(Heading, P.SteadyYaw) > 8.)
+    {
+        P.SteadyYaw = Heading;
+        P.SteadyFor = 0;
+        P.Recent = P.Held = 0;
+        P.RecentSamples = P.HeldSamples = 0;
+        P.Quarter = -1;
+        P.Soles.Lift();
+    }
+    else
+    {
+        P.SteadyFor += DeltaSeconds;
+    }
+    // A kick turns the body to the camera for a moment, so stop at the first one.
+    if (P.SteadyFor >= .6 && !P.bBallPlayed && !Runner->GetCharacterMovement()->IsFalling())
+    {
+        // At a reversal the body turns while the runner still slides the old way. Hold each quarter second
+        // of samples back until the heading has survived it.
+        const int32 Quarter = FMath::FloorToInt32(P.SteadyFor * 4.);
+        if (Quarter != P.Quarter)
+        {
+            P.Quarter = Quarter;
+            P.Worst = FMath::Max(P.Worst, P.Held);
+            P.FacingSamples += P.HeldSamples;
+            P.Held = P.Recent;
+            P.HeldSamples = P.RecentSamples;
+            P.Recent = 0;
+            P.RecentSamples = 0;
+        }
+        P.Recent = FMath::Max(P.Recent, YawGap(Runner->GetActorRotation().Yaw, Heading));
+        ++P.RecentSamples;
+        if (!Runner->bSprinting && FMath::Abs(Speed - 460.) < 20.)
+        {
+            P.Soles.Sample(Runner, DeltaSeconds);
+            // Tells an uneven body from a wrong pose: how far each frame's step misses the replicated velocity.
+            const double Miss = FVector::Dist2D(Runner->GetActorLocation(), P.Mark + Runner->GetVelocity() * DeltaSeconds);
+            P.StepMiss += Miss;
+            P.WorstStepMiss = FMath::Max(P.WorstStepMiss, Miss);
+            ++P.StepSamples;
+        }
+        else P.Soles.Lift();
+    }
+
+    P.Mark = Runner->GetActorLocation();
+
+    if (Balls->GetHolder() == Runner) P.bSawHeld = true;
+    else if (P.bSawHeld)
+    {
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-seen sprint-starts=%d peak=%.0f body-to-travel=%.2f samples=%d"),
+            P.SprintStarts, P.Peak, P.Worst, P.FacingSamples);
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-seen-soles stances=%d planted-speed=%.1f worst-drift=%.2f body-step-miss=%.2f worst-step-miss=%.2f"),
+            P.Soles.Stances, P.Soles.Speed(), P.Soles.WorstDrift, P.StepMiss / FMath::Max(1, P.StepSamples), P.WorstStepMiss);
+        P.Next();
+    }
+}
+
+void AReedPlayer::SmokeZoom(APlayerController* PC)
+{
+    FSmokeProbe& P = *Probe;
+    constexpr double Settle = 1.8;
+    auto Report = [this](const TCHAR* Label)
+    {
+        UE_LOG(LogTemp, Display, TEXT("ReedTest zoom %s foot=%.1f mounted=%.1f arm=%.1f camera=%.1f riding=%d menu=%d"),
+            Label, CameraRig->GetTargetDistance(false), CameraRig->GetTargetDistance(true), CameraArm->TargetArmLength,
+            FVector::Dist(ViewCamera->GetComponentLocation(), CameraArm->GetComponentLocation()),
+            IsMounted(), bGameMenuOpen);
+    };
+    // Each entry zooms at the start and reports once the arm has had time to follow.
+    auto Zoom = [&](float First, float Second, const TCHAR* Label)
+    {
+        if (P.Due(0))
+        {
+            CameraRig->AddZoom(First);
+            if (Second != 0.f) CameraRig->AddZoom(Second);
+        }
+        if (P.T < Settle) return;
+        Report(Label);
+        P.Next();
+    };
+    auto Ride = [&](bool bRide, const TCHAR* Label)
+    {
+        if (IsMounted() != bRide)
+        {
+            if (P.T > 15. && !P.bGaveUp)
+        {
+            P.bGaveUp = true;
+            UE_LOG(LogTemp, Error, TEXT("ReedTest gave-up: zoom could not change mount for %s"), Label);
+        }
+            P.Peak = P.T;
+            if (!bRide)
+            {
+                if (P.Every(.4)) SmokeTap(PC, EKeys::X);
+                return;
+            }
+            const AReedWyrm* Mine = nullptr;
+            for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
+            {
+                if (It->Slot == Slot) Mine = *It;
+            }
+            if (Mine && SmokeSteer(Mine->GetActorLocation(), 240.) && P.Every(.4)) SmokeTap(PC, EKeys::E);
+            return;
+        }
+        if (P.T < P.Peak + Settle) return;
+        Report(Label);
+        P.Next();
+    };
+    auto Wheel = [&](const TCHAR* Label)
+    {
+        if (P.Due(.2)) PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseWheelAxis, IE_Axis, 1.f, 1));
+        if (P.T < Settle) return;
+        Report(Label);
+        P.Next();
+    };
+
+    switch (P.Step)
+    {
+    case 0: if (P.T >= 1.) { Report(TEXT("start")); P.Next(); } break;
+    case 1: Zoom(30.f, 0.f, TEXT("foot-in")); break;
+    case 2: Zoom(-30.f, 0.f, TEXT("foot-out")); break;
+    case 3: Zoom(30.f, -3.f, TEXT("foot-chosen")); break;
+    case 4: Ride(true, TEXT("ride-first")); break;
+    case 5: Zoom(30.f, 0.f, TEXT("ride-in")); break;
+    case 6: Zoom(-30.f, 0.f, TEXT("ride-out")); break;
+    case 7: Zoom(2.f, 0.f, TEXT("ride-chosen")); break;
+    case 8: Ride(false, TEXT("foot-again")); break;
+    case 9: Ride(true, TEXT("ride-again")); break;
+    case 10: Ride(false, TEXT("foot-last")); break;
+    case 11: Wheel(TEXT("wheel-before")); break;
+    case 12:
+    case 14:
+        if (P.Due(0)) SmokeTap(PC, EKeys::Escape);
+        if (P.T >= .4) P.Next();
+        break;
+    case 13: Wheel(TEXT("wheel-menu")); break;
+    case 15: Wheel(TEXT("wheel-after")); break;
+    case 16:
+        UE_LOG(LogTemp, Display, TEXT("ReedTest zoom-done"));
+        P.Next();
+        break;
+    default: break;
+    }
+}
+
+void AReedPlayer::SmokeJam(APlayerController* PC)
+{
+    FSmokeProbe& P = *Probe;
+    AReedJam* Jam = AReedJam::Get(GetWorld());
+    AReedInstrument* Drum = nullptr;
+    AReedInstrument* Flute = nullptr;
+    for (TActorIterator<AReedInstrument> It(GetWorld()); It; ++It)
+    {
+        (It->GetKind() == EReedInstrumentKind::Drum ? Drum : Flute) = *It;
+    }
+    if (!Jam || !Drum || !Flute) return;
+    const bool bLoss = P.Mode == TEXT("jam-loss");
+    const double Now = GetWorld()->GetTimeSeconds();
+
+    // Every stretch of flute on this peer, whoever plays it.
+    if (!Flute->GetHolder() && P.HolderGoneAt < 0) P.HolderGoneAt = Now;
+    if (Flute->GetHolder()) P.HolderGoneAt = -1;
+    if (Flute->IsSounding() != P.bSounding)
+    {
+        P.bSounding = !P.bSounding;
+        if (P.bSounding) P.SpanStart = Now;
+        else
+        {
+            UE_LOG(LogTemp, Display, TEXT("ReedTest jam-span p%d seconds=%.2f held=%d after-holder=%.2f"),
+                Slot, Now - P.SpanStart, Flute->GetHolder() != nullptr, P.HolderGoneAt < 0 ? 0. : Now - P.HolderGoneAt);
+        }
+    }
+
+    auto Press = [this](bool bHigh, int32 Degree)
+    {
+        UE_LOG(LogTemp, Display, TEXT("ReedTest jam-press p%d degree=%d"), Slot, Degree);
+        PressNote(bHigh);
+    };
+
+    if (P.Step == 0)
+    {
+        if (!P.bBaseline)
+        {
+            P.bBaseline = true; // The campfire can arrive after this player does.
+            UE_LOG(LogTemp, Display, TEXT("ReedTest jam-before p%d vigor=%.4f morale=%.4f"),
+                Slot, Jam->VigorScale(), Jam->GetMorale());
+        }
+        if (Drum->GetHolder() && Flute->GetHolder())
+        {
+            P.Next();
+            return;
+        }
+        if (GetHeldInstrument()) return;
+        // The flute player waits, so each has only one instrument in reach.
+        if (Slot == 2 && !Drum->GetHolder()) return;
+        if (Slot == 2 && !P.bFlag)
+        {
+            P.bFlag = SmokeSteer(FVector(170, 920, 0), 60.);
+            return;
+        }
+        if (SmokeSteer((Slot == 1 ? Drum : Flute)->GetActorLocation(), 100.) && P.Every(.4)) Interact();
+        return;
+    }
+    if (P.Step > 1)
+    {
+        SmokeJamRefusals(PC);
+        return;
+    }
+
+    if (bLoss)
+    {
+        constexpr int32 Notes = 20;
+        for (int32 Note = 0; Slot == 2 && Note < Notes; ++Note)
+        {
+            const double At = 1. + Note * 1.9;
+            if (P.Due(At)) Press(Note % 2 != 0, Note % 2 ? 7 : 2);
+            if (P.Due(At + .45)) ReleaseNote(Note % 2 != 0);
+        }
+        if (P.Due(1. + Notes * 1.9 + 2.))
+        {
+            UE_LOG(LogTemp, Display, TEXT("ReedTest jam-quiet p%d sounding=%d"), Slot, Flute->IsSounding());
+        }
+        return;
+    }
+
+    if (Slot == 1)
+    {
+        for (int32 Beat = 0; Beat < 28; ++Beat)
+        {
+            if (P.Due(1. + Beat * .45)) Press(Beat % 3 == 2, Beat % 3 == 2 ? 1 : 0);
+        }
+    }
+    else
+    {
+        // Climb the five bands of the view, first low then high.
+        for (int32 Note = 0; Note < 10; ++Note)
+        {
+            const double At = 1.2 + Note * 1.15;
+            if (P.Due(At - .15)) PC->SetControlRotation(FRotator(-20 + 10 * (Note % 5), PC->GetControlRotation().Yaw, 0));
+            if (P.Due(At)) Press(Note >= 5, Note);
+            if (P.Due(At + .6)) ReleaseNote(Note >= 5);
+        }
+    }
+    if (P.Due(13.4)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-silence p%d"), Slot);
+    if (P.Mode == TEXT("jam-split"))
+    {
+        if (P.Due(17.)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-done p%d"), Slot);
+        return;
+    }
+
+    if (Slot == 1)
+    {
+        if (P.Due(17.))
+        {
+            UE_LOG(LogTemp, Display, TEXT("ReedTest jam-burst-begin"));
+            for (int32 Hit = 0; Hit < 20; ++Hit) PressNote(false);
+            UE_LOG(LogTemp, Display, TEXT("ReedTest jam-burst-end"));
+        }
+        if (P.Due(18.)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-roll-begin"));
+        if (P.T >= 18. && P.T < 19.5) PressNote(true);
+        if (P.Due(19.5)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-roll-end"));
+        if (P.Due(21.)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-forge-ready"));
+        if (P.T >= 22.5 && P.T < 23.5)
+        {
+            // A modified client can skip its own limit and call the server directly. Two calls a frame, because
+            // Unreal relays only two unreliable multicasts per net update and would hide a missing server limit.
+            UFunction* NoteOn = Drum->FindFunctionChecked(TEXT("ServerNoteOn"));
+            for (uint8 Degree : { 0, 0 }) Drum->ProcessEvent(NoteOn, &Degree);
+            if (P.Due(22.5))
+            {
+                uint8 Missing = 9; // A drum has no ninth degree.
+                Drum->ProcessEvent(NoteOn, &Missing);
+            }
+        }
+        if (P.Due(24.)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-forge-done"));
+    }
+    else
+    {
+        if (P.Due(25.)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-long-note"));
+        if (P.Due(25.)) Press(true, 9);
+        if (P.Due(27.)) ReleaseNote(true);
+    }
+    if (P.T >= 28.5) P.Next();
+}
+
+void AReedPlayer::SmokeJamRefusals(APlayerController* PC)
+{
+    FSmokeProbe& P = *Probe;
+    TActorIterator<AReedBall> Ball(GetWorld());
+    AReedMat* Mat = nullptr;
+    for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
+    {
+        if (!Mat || It->GetActorLocation().Y < Mat->GetActorLocation().Y) Mat = *It;
+    }
+    AReedInstrument* Flute = nullptr;
+    for (TActorIterator<AReedInstrument> It(GetWorld()); It; ++It)
+    {
+        if (It->GetKind() == EReedInstrumentKind::Flute) Flute = *It;
+    }
+    AReedWyrm* Wyrm = nullptr;
+    for (TActorIterator<AReedWyrm> It(GetWorld()); It; ++It)
+    {
+        if (It->Slot == Slot) Wyrm = *It;
+    }
+    if (!Ball || !Mat || !Wyrm || !Flute) return;
+    if (P.T > 15. && P.Step < 20 && !P.bGaveUp)
+        {
+            P.bGaveUp = true;
+            UE_LOG(LogTemp, Error, TEXT("ReedTest gave-up: jam p%d stuck at step %d"), Slot, P.Step);
+        }
+
+    // Walk there, try three times, then report at once if it worked or after allowing for the reply.
+    auto Attempt = [&](const FVector& Where, double Reach, const TCHAR* Label, TFunctionRef<void()> Try, TFunctionRef<bool()> Result)
+    {
+        if (!P.bFlag)
+        {
+            if (!SmokeSteer(Where, Reach)) return;
+            P.bFlag = true;
+            P.Restart();
+        }
+        if (P.T < 1.2 && !Result() && P.Every(.4)) Try();
+        if (P.T < 1.8 && !Result()) return;
+        UE_LOG(LogTemp, Display, TEXT("ReedTest jam-%s p%d worked=%d instrument=%d away=%.0f"),
+            Label, Slot, Result(), GetHeldInstrument() != nullptr, FVector::Dist2D(GetActorLocation(), Where));
+        P.Next();
+    };
+    const FVector Here = GetActorLocation();
+
+    if (Slot == 1)
+    {
+        switch (P.Step)
+        {
+        case 2: Attempt(Ball->GetActorLocation(), 120., TEXT("refused-ball"),
+            [&] { Retrieve(); }, [&] { return Ball->GetHolder() == this; }); break;
+        case 3: Attempt(Mat->GetActorLocation(), 120., TEXT("refused-mat"),
+            [&] { ToggleMat(); }, [&] { return Mat->GetHolder() == this; }); break;
+        case 4: Attempt(Here, 1., TEXT("refused-horn"),
+            [&] { CallWyrm(); }, [&] { return HornPoseRemaining > 0.f || Wyrm->IsSummoned(); }); break;
+        case 5: Attempt(Here, 1., TEXT("placed"),
+            [&] { Interact(); }, [&] { return !GetHeldInstrument(); }); break;
+        case 6: Attempt(Here, 1., TEXT("allowed-mat"),
+            [&] { ToggleMat(); }, [&] { return Mat->GetHolder() == this; }); break;
+        case 7:
+            if (P.Due(.4)) ToggleMat(); // Put it back down, past the pause between actions.
+            if (P.Due(1.)) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-save-check"));
+            if (P.T >= 4.) P.Next(); // Nothing durable until the harness has read the save.
+            break;
+        case 8: Attempt(Here, 1., TEXT("allowed-horn"),
+            [&] { CallWyrm(); }, [&] { return HornPoseRemaining > 0.f || Wyrm->IsSummoned(); }); break;
+        case 9: // Leave before the wyrm lands and offers a ride. The horn holds other actions for 2.4 seconds.
+            if (SmokeSteer(Ball->GetActorLocation(), 100.) && P.T >= 2.6) P.Next();
+            break;
+        case 10: Attempt(Ball->GetActorLocation(), 120., TEXT("allowed-ball"),
+            [&] { Retrieve(); }, [&] { return Ball->GetHolder() == this; }); break;
+        default: P.Step = 20; break;
+        }
+        return;
+    }
+
+    switch (P.Step)
+    {
+    case 2: Attempt(Wyrm->GetActorLocation(), 240., TEXT("refused-mount"),
+        [&] { ToggleMount(); }, [&] { return IsMounted(); }); break;
+    case 3:
+        if (P.Due(0))
+        {
+            P.Mark = Here;
+            ReturnToClearing();
+        }
+        if (P.T < 1.) return;
+        UE_LOG(LogTemp, Display, TEXT("ReedTest jam-returned holding=%d flute-held=%d from-spawn=%.0f flute-from-drop=%.0f"),
+            GetHeldInstrument() != nullptr, Flute->GetHolder() != nullptr,
+            FVector::Dist2D(Here, FVector(132, 120, 0)), FVector::Dist2D(Flute->GetActorLocation(), P.Mark));
+        P.Next();
+        break;
+    case 4: Attempt(Wyrm->GetActorLocation(), 240., TEXT("allowed-mount"),
+        [&] { ToggleMount(); }, [&] { return IsMounted(); }); break;
+    case 5: Attempt(Here, 1., TEXT("dismounted"), [&] { Dismount(); }, [&] { return !IsMounted(); }); break;
+    case 6: Attempt(Flute->GetActorLocation(), 100., TEXT("retaken"),
+        [&] { Interact(); }, [&] { return GetHeldInstrument() == Flute; }); break;
+    default:
+        // Hold one note after another until the harness closes this client.
+        P.Step = 20;
+        if (P.Every(4.))
+        {
+            PressNote(false);
+            if (P.Tries == 1) UE_LOG(LogTemp, Display, TEXT("ReedTest jam-leave-hold"));
+        }
+        break;
+    }
+}
+
 // Only the opt-in network/split-screen smoke runner drives these same public input actions.
 void AReedPlayer::SmokeStep()
 {
@@ -69,6 +895,20 @@ void AReedPlayer::SmokeStep()
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
+    }
+
+    if (Scenario.StartsWith(TEXT("feel-")) || Scenario.StartsWith(TEXT("jam-")) || Scenario == TEXT("zoom"))
+    {
+        if (Probe) return;
+        Probe = MakeShared<FSmokeProbe>();
+        Probe->Mode = Scenario;
+        // MoveOnFoot reads the sprint key only without a scenario. These suites press real keys.
+        if (Scenario == TEXT("feel-run")) Scenario.Reset();
+        FWorldDelegates::OnWorldPostActorTick.AddWeakLambda(this, [this](UWorld* World, ELevelTick, float DeltaSeconds)
+        {
+            if (World == GetWorld()) SmokeFrame(DeltaSeconds);
+        });
+        return;
     }
 
     if (Scenario.StartsWith(TEXT("call-")))

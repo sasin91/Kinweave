@@ -115,6 +115,12 @@ def stop(process):
             print(f"Forced exit after shutdown timeout (PID {process.pid})", flush=True)
 
 
+def last_step(log):
+    """The newest test line, so a timeout says how far the client got."""
+    lines = [line for line in log.read_text(errors="replace").splitlines() if "ReedTest " in line]
+    return f"last test line: {lines[-1].split('ReedTest ', 1)[1]!r}" if lines else "no test lines"
+
+
 def wait_for(child, message, timeout=40):
     process, log = child
     deadline = time.monotonic() + timeout
@@ -123,7 +129,7 @@ def wait_for(child, message, timeout=40):
             print(log.stem, message, flush=True)
             return
         time.sleep(0.15)
-    raise RuntimeError(f"Missing {message!r} in {log}, exit code {process.poll()}")
+    raise RuntimeError(f"Missing {message!r} in {log}, exit code {process.poll()}, {last_step(log)}")
 
 
 def wait_for_regex(child, pattern, timeout=40):
@@ -136,7 +142,7 @@ def wait_for_regex(child, pattern, timeout=40):
             print(log.stem, match.group(0), flush=True)
             return match
         time.sleep(0.15)
-    raise RuntimeError(f"Missing pattern {pattern!r} in {log}, exit code {process.poll()}")
+    raise RuntimeError(f"Missing pattern {pattern!r} in {log}, exit code {process.poll()}, {last_step(log)}")
 
 
 def wait_for_count(child, message, expected, timeout=40):
@@ -751,6 +757,313 @@ def test_wyrm_call():
         assert save is None or save["revision"] == 0, "Calling a wyrm changed the Rust world"
 
 
+def readings(text, label):
+    """Every `ReedTest <label> [word] key=value ...` line as (word, {key: number})."""
+    found = []
+    for line in re.findall(rf"ReedTest {re.escape(label)}(?![\w-])((?: \S+)*)", text):
+        words = line.split()
+        name = words[0] if words and "=" not in words[0] else ""
+        values = {}
+        for word in words:
+            key, equals, value = word.partition("=")
+            if equals and re.fullmatch(r"-?\d+(\.\d+)?", value):
+                values[key] = float(value)
+        found.append((name, values))
+    return found
+
+
+class Checks:
+    """Prints each measurement and reports every failed one together at the end."""
+
+    def __init__(self):
+        self.failed = []
+
+    def that(self, passed, message):
+        print("  ok  " if passed else "  FAIL", message, flush=True)
+        if not passed:
+            self.failed.append(message)
+
+    def finish(self):
+        assert not self.failed, "Failed checks:\n  " + "\n  ".join(self.failed)
+
+
+def assert_revision_zero(world, during):
+    save = read_save(world)
+    assert save is None or save["revision"] == 0, (
+        f"Expected no durable Rust writes during {during}, got revision {save['revision']}"
+    )
+
+
+def test_locomotion_feel():
+    """Facing, aim, planted feet, predicted sprint and jump arc under 120 ms of lag, with a second client watching."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="feel-rust-0")
+            host, address = session.server(
+                0, read_rust_port(rust), name="feel-server-0", exec_cmds=LAG_EXEC_CMDS
+            )
+            runner = session.client(address, "feel-runner", "feel-run", exec_cmds=LAG_EXEC_CMDS, timeout=60)
+            watcher = session.client(address, "feel-watcher", "feel-watch", exec_cmds=LAG_EXEC_CMDS, timeout=60)
+            for peer in (host, runner, watcher):
+                wait_for(peer, "PktLag set to 120", timeout=30)
+            wait_for(runner, "ReedTest feel-done", timeout=90)
+            wait_for(watcher, "ReedTest feel-seen-soles", timeout=20)
+            assert_no_skipped_saves(host[1])
+            text = runner[1].read_text(errors="replace")
+            seen = watcher[1].read_text(errors="replace")
+
+    def only(source, label):
+        found = readings(source, label)
+        assert len(found) == 1, f"Expected one {label} reading, got {found}"
+        return found[0][1]
+
+    check = Checks()
+    orbit = only(text, "feel-orbit")
+    check.that(orbit["body-turned"] <= 1 and orbit["moved"] <= 2,
+               f"standing under a full camera orbit turned the body {orbit['body-turned']} deg, moved {orbit['moved']} cm")
+
+    runs = dict(readings(text, "feel-run"))
+    carries = dict(readings(text, "feel-carry"))
+    for name, offset in (("right", 90), ("back", 180), ("left", 90), ("ahead", 0)):
+        run, carry = runs[name], carries[name]
+        check.that(abs(run["camera-to-travel"] - offset) <= 10 and run["speed"] >= 400,
+                   f"hands free {name}: travel {run['camera-to-travel']} deg from the camera at {run['speed']} cm/s")
+        check.that(run["body-to-travel"] <= 15, f"hands free {name}: body {run['body-to-travel']} deg from travel")
+        check.that(carry["held"] == 1 and abs(carry["camera-to-travel"] - offset) <= 10 and carry["speed"] >= 400,
+                   f"carrying {name}: travel {carry['camera-to-travel']} deg from the camera at {carry['speed']} cm/s")
+        check.that(carry["body-to-camera"] <= 15, f"carrying {name}: body {carry['body-to-camera']} deg from the camera")
+
+    # The body has to be well away from the camera, or body aim and camera aim would look alike.
+    for action in ("kick", "throw"):
+        shot = only(text, f"feel-{action}")
+        check.that(shot["body-to-camera"] >= 60, f"{action}: body {shot['body-to-camera']} deg from the camera at input")
+        check.that(shot["ball-to-camera"] <= 10, f"{action}: ball left {shot['ball-to-camera']} deg from the camera")
+
+    # A foot fixed to the body would slide at the walking speed of 460 cm/s. Allow a tenth of that,
+    # and less than a third of the 32 cm boot over one stance, so no slide shows as a skate.
+    soles = only(text, "feel-soles")
+    check.that(soles["speed"] >= 440 and soles["stances"] >= 6 and soles["planted-time"] >= 0.6,
+               f"steady walk at {soles['speed']} cm/s, {soles['stances']:.0f} stances, {soles['planted-time']} s planted")
+    check.that(0 <= soles["planted-speed"] <= 46, f"planted sole slides at {soles['planted-speed']} cm/s")
+    check.that(soles["worst-drift"] <= 10, f"worst stance drifts {soles['worst-drift']} cm")
+
+    sprint = only(text, "feel-sprint")
+    corrections = only(text, "feel-corrections")
+    check.that(sprint["peak"] > 600, f"sprint reached {sprint['peak']} cm/s")
+    check.that(corrections["during-sprint"] <= 1,
+               f"{corrections['during-sprint']:.0f} corrections over {sprint['toggles']:.0f} sprint toggles")
+    server = only(seen, "feel-seen")
+    check.that(server["sprint-starts"] >= sprint["toggles"] // 2 - 1,
+               f"server reported {server['sprint-starts']:.0f} sprint starts to the watcher")
+    check.that(server["peak"] > 600, f"watcher saw a sprint of {server['peak']} cm/s")
+    check.that(server["samples"] >= 60 and server["body-to-travel"] <= 15,
+               f"watcher saw the body {server['body-to-travel']} deg from travel over {server['samples']:.0f} frames")
+
+    for name, jump in readings(text, "feel-jump"):
+        check.that(85 <= jump["apex"] <= 115, f"{name} jump apex {jump['apex']} cm")
+        check.that(0.4 <= jump["air"] < 0.8, f"{name} jump lasted {jump['air']} s")
+    assert len(readings(text, "feel-jump")) == 2
+    print("  note watcher's view of the soles", only(seen, "feel-seen-soles"), flush=True)
+    check.finish()
+    print("Reedwake locomotion feel smoke test passed", flush=True)
+
+
+def test_camera_zoom():
+    """Zoom limits, a separate distance for riding and the wheel with the menu open."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="zoom-rust-0")
+            host, address = session.server(0, read_rust_port(rust), name="zoom-server-0")
+            client = session.client(address, "zoom-client", "zoom")
+            wait_for(client, "ReedTest zoom-done", timeout=90)
+            assert_no_skipped_saves(host[1])
+            seen = dict(readings(client[1].read_text(errors="replace"), "zoom"))
+
+    check = Checks()
+    foot, ride = 180 * 1.15**3, 1100 / 1.15**2
+    for name, distance, riding in (
+        ("foot-in", 180, 0), ("foot-out", 800, 0), ("foot-chosen", foot, 0),
+        ("ride-first", 640, 1), ("ride-in", 420, 1), ("ride-out", 1100, 1), ("ride-chosen", ride, 1),
+        ("foot-again", foot, 0), ("ride-again", ride, 1), ("foot-last", foot, 0),
+    ):
+        got = seen[name]
+        target = got["mounted" if riding else "foot"]
+        check.that(got["riding"] == riding and abs(target - distance) <= 1 and abs(got["arm"] - distance) <= 3,
+                   f"{name}: target {target}, arm {got['arm']}, expected {distance:.1f}, riding {got['riding']:.0f}")
+    for name in ("ride-first", "ride-in", "ride-out", "ride-chosen"):
+        check.that(abs(seen[name]["foot"] - foot) <= 1, f"{name}: foot distance kept at {seen[name]['foot']}")
+    check.that(abs(seen["foot-again"]["mounted"] - ride) <= 1, f"on foot: ride distance kept at {seen['foot-again']['mounted']}")
+    # The arm only matters if it moves the camera.
+    travel = seen["foot-out"]["camera"] - seen["foot-in"]["camera"]
+    check.that(travel >= 500, f"camera moved {travel:.0f} cm between the foot limits")
+
+    before, menu, after = (seen[f"wheel-{name}"] for name in ("before", "menu", "after"))
+    check.that(before["menu"] == 0 and before["foot"] < foot * 0.95,
+               f"one wheel notch moved the target from {foot:.1f} to {before['foot']}")
+    check.that(menu["menu"] == 1 and menu["foot"] == before["foot"] and abs(menu["arm"] - before["arm"]) <= 1,
+               f"with the menu open ({menu['menu']:.0f}) the wheel left it at {menu['foot']}")
+    check.that(after["menu"] == 0 and after["foot"] < menu["foot"] * 0.95,
+               f"with the menu closed again the wheel moved it to {after['foot']}")
+    check.finish()
+    print("Reedwake camera zoom smoke test passed", flush=True)
+
+
+def heard_notes(text, slot, kind):
+    return [int(d) for d in re.findall(rf"ReedTest note-heard p{slot} kind={kind} degree=(\d+)", text)]
+
+
+def pressed_notes(text, slot):
+    return [int(d) for d in re.findall(rf"ReedTest jam-press p{slot} degree=(\d+)", text)]
+
+
+def test_jam():
+    """Drum and flute between two clients, what they refuse, lost packets and split-screen."""
+    check = Checks()
+    drum_tune = [1 if beat % 3 == 2 else 0 for beat in range(28)]
+    flute_tune = list(range(10))
+
+    def start(session, prefix, action, exec_cmds=()):
+        rust = session.backend(0, name=f"{prefix}-rust-0")
+        host, address = session.server(0, read_rust_port(rust), name=f"{prefix}-server-0", exec_cmds=exec_cmds)
+        first = session.client(address, f"{prefix}-first", action, exec_cmds=exec_cmds, timeout=60)
+        second = session.client(address, f"{prefix}-second", action, exec_cmds=exec_cmds, timeout=60)
+        for peer in (first, second):
+            wait_for(peer, "ReedTest instrument-held p1 kind=drum", timeout=30)
+            wait_for(peer, "ReedTest instrument-held p2 kind=flute", timeout=30)
+        return host, first, second
+
+    def check_camp(name, text, slot):
+        before = dict(readings(text, f"jam-before p{slot}"))[""]
+        check.that(before["vigor"] == 1 and before["morale"] == 0,
+                   f"{name}: vigor scale {before['vigor']} before any music")
+        assert text.index(f"jam-before p{slot}") < text.index("note-heard"), f"{name}: music before the baseline"
+        playing, silence = text.split(f"ReedTest jam-silence p{slot}", 1)
+        check.that("ReedTest pip-drum" in playing, f"{name}: Pip drums while the music plays")
+        check.that("ReedTest moss-answer" not in playing, f"{name}: Moss waits for a pause")
+        check.that("ReedTest moss-answer" in silence, f"{name}: Moss answers the silence")
+        check.that("ReedTest morale=0.25" in text, f"{name}: morale crossed 0.25")
+
+    # Phase A: the whole session, then everything an instrument should prevent.
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            host, first, second = start(session, "jam", "jam-play")
+            wait_for(first, "ReedTest jam-forge-ready", timeout=50)
+            before_forgery = len(heard_notes(second[1].read_text(errors="replace"), 1, "drum"))
+            wait_for(first, "ReedTest jam-forge-done", timeout=10)
+            time.sleep(0.5)
+            forged = len(heard_notes(second[1].read_text(errors="replace"), 1, "drum")) - before_forgery
+            wait_for(first, "ReedTest jam-save-check", timeout=60)
+            assert_revision_zero(world, "the jam")
+            assert_no_skipped_saves(host[1])
+            print("Save still at revision 0", flush=True)
+            wait_for(first, "ReedTest jam-allowed-ball", timeout=30)
+            wait_for(second, "ReedTest jam-leave-hold", timeout=40)
+            time.sleep(1.0)
+            seen_before = len(first[1].read_text(errors="replace"))
+            stop(second[0])
+            wait_for(host, "UNetDriver::RemoveClientConnection")
+            time.sleep(2.5)
+            one, two = (peer[1].read_text(errors="replace") for peer in (first, second))
+            assert_no_skipped_saves(host[1])
+            # The same ball that was refused can be held now, and that does reach Rust.
+            save = wait_for_revision(world, 1)
+            assert save["revision"] == 1, f"One retrieve reached revision {save['revision']}"
+
+    played = one.split("ReedTest jam-burst-begin", 1)[0]
+    check.that(pressed_notes(one, 1) == drum_tune and heard_notes(played, 1, "drum") == drum_tune,
+               f"p1 heard its own {len(drum_tune)} drum notes once each: {heard_notes(played, 1, 'drum')}")
+    check.that(heard_notes(two, 1, "drum")[:len(drum_tune)] == drum_tune,
+               f"p2 heard the same drum notes: {heard_notes(two, 1, 'drum')[:len(drum_tune)]}")
+    before_long = two.split("ReedTest jam-long-note", 1)[0]
+    check.that(pressed_notes(before_long, 2) == flute_tune and heard_notes(before_long, 2, "flute") == flute_tune,
+               f"p2 heard its own flute notes once each: {heard_notes(before_long, 2, 'flute')}")
+    check.that(heard_notes(one, 2, "flute")[:10] == flute_tune,
+               f"p1 heard the same flute notes: {heard_notes(one, 2, 'flute')[:10]}")
+    check_camp("p1", one, 1)
+    check_camp("p2", two, 2)
+
+    burst = len(heard_notes(one.split("jam-burst-begin", 1)[1].split("jam-burst-end", 1)[0], 1, "drum"))
+    check.that(1 <= burst <= 5, f"20 presses in one frame sounded {burst} notes")
+    roll = len(heard_notes(one.split("jam-roll-begin", 1)[1].split("jam-roll-end", 1)[0], 1, "drum"))
+    # A held-down rate of 12 per second over 1.5 s, plus a short burst.
+    check.that(12 <= roll <= 24, f"pressing every frame for 1.5 s sounded {roll} notes")
+    own = len(heard_notes(one, 1, "drum"))
+    # Unreal relays two unreliable multicasts per net update, so part of a one-frame burst may be missing.
+    check.that(own - burst + 1 <= before_forgery <= own, f"p2 heard {before_forgery} of the {own} notes p1 was allowed")
+    # The server allows 12 a second and a burst of 5.
+    check.that(8 <= forged <= 20, f"about 120 forged server calls in a second relayed {forged} notes")
+    check.that(9 not in heard_notes(one + two, 1, "drum"), "a forged drum degree of 9 was dropped")
+
+    for name, text in (("p1", one), ("p2", two)):
+        # The first ten spans are the tune. The next is the note held for two seconds.
+        spans = [values for _, values in readings(text, f"jam-span {name}")]
+        held = spans[10]["seconds"] if len(spans) > 10 else -1
+        # Without a release message the partner would only fall silent a second later.
+        check.that(1.7 <= held <= 2.4, f"{name}: a flute note held for 2 s sounded for {held} s")
+        longest = max(span["seconds"] for span in spans[:10])
+        check.that(longest <= 1.0, f"{name}: notes held for 0.6 s sounded for at most {longest} s")
+
+    for name, text, slot in (("ball", one, 1), ("mat", one, 1), ("horn", one, 1), ("mount", two, 2)):
+        refused = dict(readings(text, f"jam-refused-{name} p{slot}"))[""]
+        allowed = dict(readings(text, f"jam-allowed-{name} p{slot}"))[""]
+        check.that(refused["worked"] == 0 and refused["instrument"] == 1,
+                   f"{name} refused with an instrument in hand: {refused}")
+        check.that(allowed["worked"] == 1 and allowed["instrument"] == 0,
+                   f"{name} allowed at the same spot with empty hands: {allowed}")
+    check.that("ReedTest horn p1" not in one.split("jam-refused-horn", 1)[0], "no horn call was heard while holding the drum")
+    returned = dict(readings(two, "jam-returned"))[""]
+    check.that(returned["holding"] == 0 and returned["flute-held"] == 0 and returned["from-spawn"] <= 120,
+               f"returning to the clearing leaves the flute: {returned}")
+    check.that(returned["flute-from-drop"] <= 100, f"the flute stayed {returned['flute-from-drop']} cm from where p2 left")
+
+    left = [values for _, values in readings(one[seen_before:], "jam-span p1")]
+    check.that(len(left) == 1 and left[0]["held"] == 0 and left[0]["after-holder"] <= 0.5,
+               f"the flute fell silent when its player left: {left}")
+
+    # Phase B: a tenth of all packets lost. A lost release must not leave a note sounding.
+    # Phase C, alongside it: one process with two local players. A shared world must not double a note.
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as split_directory:
+        world, split_world = Path(directory), Path(split_directory)
+        with Session(split_world) as local, Session(world) as session:
+            rust = local.backend(0, name="jam-split-rust-0")
+            split = local.unreal(
+                "jam-split", "/Engine/Maps/Entry", "-game", "-KinweaveSplitScreen",
+                f"-KinweavePort={read_rust_port(rust)}", "-ReedTest=jam-split",
+            )
+            loss = ("NetEmulation.PktLoss 10",)
+            host, first, second = start(session, "jam-loss", "jam-loss", exec_cmds=loss)
+            for peer in (host, first, second):
+                wait_for(peer, "PktLoss set to 10", timeout=10)
+            for peer in (first, second):
+                wait_for(peer, "ReedTest jam-quiet", timeout=65)
+            for slot in (1, 2):
+                wait_for(split, f"ReedTest jam-done p{slot}", timeout=60)
+            for log in (host[1], split[1]):
+                assert_no_skipped_saves(log)
+            one, two = (peer[1].read_text(errors="replace") for peer in (first, second))
+            text = split[1].read_text(errors="replace")
+        assert_revision_zero(world, "the lossy jam")
+        assert_revision_zero(split_world, "the split-screen jam")
+    for name, log in (("p1", one), ("p2", two)):
+        spans = [values["seconds"] for _, values in readings(log, f"jam-span {name}")]
+        quiet = dict(readings(log, f"jam-quiet {name}"))[""]
+        check.that(quiet["sounding"] == 0, f"{name}: silent after the last note under packet loss")
+        # Held for 0.45 s. A partner who misses the release gives up a second after the last refresh.
+        check.that(spans and max(spans) <= 1.85, f"{name}: longest of {len(spans)} notes under loss {max(spans, default=-1)} s")
+        print(f"  note {name}: {sum(span > 0.75 for span in spans)} notes outlasted a lost release", flush=True)
+    check.that(len(heard_notes(two, 2, "flute")) == 20, "p2 heard all 20 of its own notes under loss")
+    check.that(len(heard_notes(one, 2, "flute")) >= 16, f"p1 heard {len(heard_notes(one, 2, 'flute'))} of 20 notes under loss")
+
+    check.that(heard_notes(text, 1, "drum") == drum_tune, f"split-screen drum heard once: {heard_notes(text, 1, 'drum')}")
+    check.that(heard_notes(text, 2, "flute") == flute_tune, f"split-screen flute heard once: {heard_notes(text, 2, 'flute')}")
+    check_camp("split-screen", text, 1)
+    check.finish()
+    print("Reedwake jam smoke test passed", flush=True)
+
+
 def test_dual_render():
     """Verify both real Slate windows on Vulkan, including the guest scene capture."""
     with Session(None) as session:
@@ -815,6 +1128,9 @@ def main():
         "locomotion_m6": test_locomotion_m6,
         "basket_m7": test_basket_m7,
         "wyrm_call": test_wyrm_call,
+        "locomotion_feel": test_locomotion_feel,
+        "camera_zoom": test_camera_zoom,
+        "jam": test_jam,
     }
     requested = sys.argv[1:] or list(suites)
     # Opt in separately on hosts with a Vulkan-capable GPU.
