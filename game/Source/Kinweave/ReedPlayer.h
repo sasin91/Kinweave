@@ -11,6 +11,7 @@ class AReedWyrm;
 class UAudioComponent;
 class SReedControlsOverlay;
 class UCameraComponent;
+class UReedCameraRig;
 class USpringArmComponent;
 class UStaticMeshComponent;
 
@@ -176,6 +177,8 @@ private:
     void DismountWyrm();
     void UpdateFlightOverlay(float DeltaSeconds);
     void UpdateRiderPosture(float DeltaSeconds);
+    void UpdateOnFoot(float DeltaSeconds);
+    void MoveOnFoot(float Forward, float Right);
     void JumpOrWingbeatPressed();
     void JumpOrWingbeatReleased();
     void OnSprintOrSurgePressed();
@@ -183,6 +186,9 @@ private:
     void ToggleGamepadSprint();
     void KickOrGustSurge();
     void ThrowOrGustSurge();
+
+    UPROPERTY()
+    TObjectPtr<UReedCameraRig> CameraRig;
 
     UPROPERTY()
     TObjectPtr<USpringArmComponent> CameraArm;
