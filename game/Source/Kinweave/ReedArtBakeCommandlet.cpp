@@ -177,6 +177,7 @@ bool BakeSurfaceMaterial(UTexture2D* DefaultColorTex, UTexture2D* DefaultNormalT
     Mat->MaterialDomain = MD_Surface;
     Mat->BlendMode = BLEND_Opaque;
     Mat->TwoSided = false;
+    Mat->bUsedWithSkeletalMesh = true;
     Mat->SetShadingModel(MSM_DefaultLit);
 
     auto* EdData = Mat->GetEditorOnlyData();
@@ -520,6 +521,10 @@ int32 UReedArtBakeCommandlet::Main(const FString& Params)
         TEXT("T_MossOtterFur"),
         TEXT("T_WyrmWing"),
         TEXT("T_SmoothSkin"),
+        TEXT("T_VrykulSteel"),
+        TEXT("T_VrykulBronze"),
+        TEXT("T_VrykulLeather"),
+        TEXT("T_WolfFur"),
     };
 
     UTexture2D* GrassTex = nullptr;
@@ -532,6 +537,10 @@ int32 UReedArtBakeCommandlet::Main(const FString& Params)
         const FString StrName(Name);
         const float Strength = (StrName == TEXT("T_WaterRipples")) ? 2.6f
             : (StrName == TEXT("T_SmoothSkin")) ? 0.35f
+            : (StrName == TEXT("T_VrykulSteel")) ? 1.4f
+            : (StrName == TEXT("T_VrykulBronze")) ? 1.5f
+            : (StrName == TEXT("T_VrykulLeather")) ? 1.6f
+            : (StrName == TEXT("T_WolfFur")) ? 1.8f
             : 2.0f;
         UTexture2D* NormTex = nullptr;
         UTexture2D* ColorTex = BakeTextureAndNormal(StrName, Strength, &NormTex);
