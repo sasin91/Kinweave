@@ -373,13 +373,13 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
             if (Instrument->GetKind() == EReedInstrumentKind::Flute)
             {
                 // Hands stacked along the reed, the left nearer the mouth.
-                const float Breath = Instrument->IsSounding() ? FMath::Sin(TimeSec * 3.1f) * 3.f : 0.f;
+                const float BlowSway = Instrument->IsSounding() ? FMath::Sin(TimeSec * 3.1f) * 3.f : 0.f;
                 TargetHeadYaw = 0.f;
-                TargetChestPitch = Breath;
+                TargetChestPitch = BlowSway;
                 TargetLeftArmPitch = 55.f + CarryBob;
                 TargetLeftElbow = 85.f;
                 TargetLeftArmYaw = 48.f;
-                TargetRightArmPitch = 50.f + Breath + CarryBob;
+                TargetRightArmPitch = 50.f + BlowSway + CarryBob;
                 TargetRightElbow = 60.f;
                 TargetRightArmYaw = -37.f;
             }
