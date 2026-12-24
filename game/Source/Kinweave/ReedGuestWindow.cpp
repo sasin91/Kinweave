@@ -23,6 +23,38 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/SWindow.h"
 
+#if WITH_EDITOR
+#include "ImageUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "TimerManager.h"
+
+// Inspect the scene below the HUD. A working Slate overlay can hide a completely black world.
+static void CheckReedView(const TSharedPtr<SWindow>& Window, const TCHAR* Name)
+{
+    TArray<FColor> Pixels;
+    FIntVector Size;
+    if (!Window || !FSlateApplication::Get().TakeScreenshot(Window.ToSharedRef(), Pixels, Size)
+        || Size.X < 320 || Size.Y < 320 || Pixels.Num() != Size.X * Size.Y) return;
+
+    int32 Lit = 0;
+    int32 Samples = 0;
+    for (int32 Y = Size.Y / 3; Y < Size.Y * 2 / 3; ++Y)
+    {
+        for (int32 X = Size.X / 4; X < Size.X * 3 / 4; ++X)
+        {
+            const FColor Pixel = Pixels[Y * Size.X + X];
+            if (FMath::Max3(Pixel.R, Pixel.G, Pixel.B) > 24) ++Lit;
+            ++Samples;
+        }
+    }
+    for (FColor& Pixel : Pixels) Pixel.A = 255;
+    const FString Path = FPaths::ProjectSavedDir() / TEXT("ReedTest") / FString(Name) + TEXT(".png");
+    const bool bSaved = FImageUtils::SaveImageByExtension(*Path, FImageView(Pixels.GetData(), Size.X, Size.Y));
+    UE_LOG(LogTemp, Display, TEXT("ReedTest %s lit=%d/%d saved=%d"), Name, Lit, Samples, bSaved);
+}
+#endif
+
 class SReedGuestViewport : public SLeafWidget
 {
 public:
@@ -291,6 +323,8 @@ void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
 
     RenderTarget = NewObject<UTextureRenderTarget2D>(this);
     RenderTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
+    // Match the main viewport's display gamma when Slate samples the LDR capture.
+    RenderTarget->TargetGamma = 2.2f;
     RenderTarget->InitAutoFormat(1280, 720);
     RenderTarget->UpdateResourceImmediate(true);
 
@@ -328,6 +362,17 @@ void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
         ];
     GuestSlateWindow->SetOnWindowClosed(FOnWindowClosed::CreateUObject(this, &UReedGuestWindow::HandleWindowClosed));
     FSlateApplication::Get().AddWindow(GuestSlateWindow.ToSharedRef());
+#if WITH_EDITOR
+    if (FParse::Param(FCommandLine::Get(), TEXT("ReedCheckViews")))
+    {
+        FTimerHandle Timer;
+        World->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, World]()
+        {
+            CheckReedView(World->GetGameViewport()->GetWindow(), TEXT("pip-view"));
+            CheckReedView(GuestSlateWindow, TEXT("moss-view"));
+        }), 4.f, false);
+    }
+#endif
 }
 
 void UReedGuestWindow::HandleWindowClosed(const TSharedRef<SWindow>& Window)

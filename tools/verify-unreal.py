@@ -51,7 +51,7 @@ class Session:
         wait_for(child, "listening ")
         return child
 
-    def unreal(self, name, *args, exec_cmds=()):
+    def unreal(self, name, *args, exec_cmds=(), render=False):
         cmds = ["t.MaxFPS 60", *exec_cmds]
         return self.launch(
             name,
@@ -59,11 +59,10 @@ class Session:
                 editor,
                 project,
                 *args,
-                "-nullrhi",
+                *(["-RenderOffscreen", "-vulkan"] if render else ["-nullrhi", "-NoShaderCompile"]),
                 "-nosound",
                 "-unattended",
                 "-nosplash",
-                "-NoShaderCompile",
                 "-NoP4",
                 "-stdout",
                 "-FullStdOutLogOutput",
@@ -711,6 +710,22 @@ def test_basket_m7():
             assert_absent(solo[1], ("Reedwake ready at", "Reconnecting to"))
 
 
+def test_dual_render():
+    """Verify both real Slate windows on Vulkan, including the guest scene capture."""
+    with Session(None) as session:
+        dual = session.unreal(
+            "dual-render", "/Engine/Maps/Entry", "-game", "-windowed", "-ResX=1280", "-ResY=720",
+            "-KinweaveDualWindow", "-KinweaveOffline", "-ReedCheckViews",
+            exec_cmds=("r.GenerateMeshDistanceFields",), render=True,
+        )
+        fields = wait_for_regex(dual, r'r.GenerateMeshDistanceFields = "([01])"', timeout=180)
+        assert fields.group(1) == "1", "Software Lumen needs mesh distance fields"
+        for view in ("pip-view", "moss-view"):
+            result = wait_for_regex(dual, rf"ReedTest {view} lit=(\d+)/(\d+) saved=1", timeout=90)
+            lit, total = map(int, result.groups())
+            assert lit > total // 4, f"Dark scene in {logs / (view + '.png')}"
+
+
 def main():
     suites = {
         "persistence": test_persistence,
@@ -725,6 +740,8 @@ def main():
         "basket_m7": test_basket_m7,
     }
     requested = sys.argv[1:] or list(suites)
+    # Opt in separately on hosts with a Vulkan-capable GPU.
+    suites["dual_render"] = test_dual_render
     unknown = [name for name in requested if name not in suites]
     if unknown:
         raise SystemExit(
