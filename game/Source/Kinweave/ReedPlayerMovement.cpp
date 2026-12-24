@@ -1,6 +1,7 @@
 #include "ReedPlayer.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
@@ -9,9 +10,165 @@
 #include "GameFramework/PlayerController.h"
 #include "ReedBall.h"
 #include "ReedClearing.h"
-#include "ReedCreature.h"
+#include "ReedLocomotion.h"
 #include "ReedMat.h"
 #include "ReedWyrm.h"
+
+namespace
+{
+    constexpr float FloorGap = 2.15f;           // CharacterMovement floats the capsule this far up.
+    constexpr float SoleBelowKnee = 39.5f;
+    constexpr float RunFullSpeed = 680.f;       // Speed at which the run pose is fully reached.
+    constexpr float TurnPerCycle = 1.75f;       // Radians turned in place by one pair of steps.
+    constexpr float MaxTurnCadence = 2.6f;      // Cycles per second.
+    constexpr float LandingTime = 0.3f;
+    constexpr float AimHoldTime = 0.5f;         // Face the camera this long after a throw or kick.
+    constexpr float LeanDegrees = 10.f;         // At full acceleration.
+    constexpr float LeanStiffness = 180.f;      // Slightly underdamped, so a stop settles.
+    constexpr float LeanDamping = 16.f;
+    constexpr float HeadLimit = 62.f;
+}
+
+UReedLocomotion* AReedPlayer::GetLocomotion() const
+{
+    return Cast<UReedLocomotion>(GetCharacterMovement());
+}
+
+bool AReedPlayer::IsHoldingItem() const
+{
+    TArray<AActor*> Attached;
+    GetAttachedActors(Attached);
+    return Attached.ContainsByPredicate([](const AActor* Actor) { return !Actor->IsA<AReedWyrm>(); });
+}
+
+bool AReedPlayer::CanJumpWhileFalling() const
+{
+    return GetLocomotion() && GetLocomotion()->CoyoteRemaining > 0.f;
+}
+
+FVector AReedPlayer::GetSoleLocation(bool bLeft) const
+{
+    const USceneComponent* ShinPivot = bLeft ? LeftShin : RightShin;
+    return ShinPivot->GetComponentTransform().TransformPosition(FVector(0.0, 0.0, -SoleBelowKnee));
+}
+
+void AReedPlayer::FaceAim()
+{
+    AimFacingTimer = AimHoldTime;
+    // Send any held-back move first, so the server aims with the yaw on this player's screen.
+    if (UReedLocomotion* Move = GetLocomotion()) Move->FlushServerMoves();
+}
+
+void AReedPlayer::UpdateGait(float DeltaSeconds)
+{
+    const FRotator Facing(0.0, GetActorRotation().Yaw, 0.0);
+    const FVector Velocity(GetVelocity().X, GetVelocity().Y, 0.0);
+    float TurnRate = 0.f;
+    FVector Acceleration = FVector::ZeroVector;
+    if (bHasPrevGroundYaw && DeltaSeconds > KINDA_SMALL_NUMBER)
+    {
+        TurnRate = FMath::DegreesToRadians(FRotator::NormalizeAxis(Facing.Yaw - PrevGroundYaw)) / DeltaSeconds;
+        Acceleration = Facing.UnrotateVector(Velocity - PrevGroundVelocity) / DeltaSeconds;
+    }
+    PrevGroundYaw = Facing.Yaw;
+    PrevGroundVelocity = Velocity;
+    bHasPrevGroundYaw = true;
+
+    // Smoothing hides velocity steps on remote players without filtering the gait itself.
+    GaitVelocity = FMath::VInterpTo(GaitVelocity, Facing.UnrotateVector(Velocity), DeltaSeconds, 28.f);
+    GaitTurnRate = FMath::FInterpTo(GaitTurnRate, FMath::Clamp(TurnRate, -16.f, 16.f), DeltaSeconds, 15.f);
+    const float Speed = GaitVelocity.Size();
+    const bool bFalling = GetCharacterMovement()->IsFalling();
+    const bool bStepping = !bFalling && (Speed > 15.f || FMath::Abs(GaitTurnRate) > 0.6f);
+    GaitWeight = FMath::FInterpTo(GaitWeight, bStepping ? 1.f : 0.f, DeltaSeconds, bStepping ? 14.f : 10.f);
+    AirWeight = FMath::FInterpTo(AirWeight, bFalling ? 1.f : 0.f, DeltaSeconds, bFalling ? 12.f : 20.f);
+    RunAlpha = FMath::Clamp((Speed - 120.f) / (RunFullSpeed - 120.f), 0.f, 1.f);
+
+    const ReedGait::FStride Stride = ReedGait::StrideFor(Speed);
+    GaitDuty = Stride.Duty;
+    GaitCadence = bFalling ? 0.f : FMath::Max(Speed / Stride.Length,
+        FMath::Min(FMath::Abs(GaitTurnRate) / TurnPerCycle, MaxTurnCadence));
+    WalkPhase = FMath::Fmod(WalkPhase + GaitCadence * DeltaSeconds * UE_TWO_PI, 1000.f * UE_TWO_PI);
+
+    // Hips turn part of the way into a strafe. Past the side, the legs run backwards instead.
+    const float Travel = FMath::RadiansToDegrees(FMath::Atan2(GaitVelocity.Y, GaitVelocity.X));
+    if (Speed > 40.f)
+    {
+        if (FMath::Abs(Travel) > 115.f) bBackpedalling = true;
+        else if (FMath::Abs(Travel) < 80.f) bBackpedalling = false;
+    }
+    const float HipTravel = bBackpedalling ? FRotator::NormalizeAxis(Travel + 180.f) : Travel;
+    const bool bKicking = ActionAnimKind == 2 && ActionAnimTimer > 0.f; // Square up to the ball.
+    HipYaw = FMath::FInterpTo(HipYaw, bKicking ? 0.f : FMath::Clamp(HipTravel * 0.55f, -50.f, 50.f) *
+        FMath::Clamp(Speed / 100.f, 0.f, 1.f), DeltaSeconds, 10.f);
+
+    const float Cycle = WalkPhase / UE_TWO_PI;
+    SwingForward = FMath::Cos((Cycle - (GaitDuty - 0.5f) * 0.5f) * UE_TWO_PI) * GaitWeight *
+        GaitVelocity.X / FMath::Max(Speed, 60.f);
+
+    // A walk vaults over the planted leg. A run sinks onto it and rises between footfalls.
+    const float BobSize = FMath::Lerp(1.2f, -3.4f, RunAlpha);
+    GaitBob = FMath::Cos((Cycle - GaitDuty * 0.5f) * 2.f * UE_TWO_PI) * BobSize * GaitWeight;
+    const float HipToGround = GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + FloorGap + LeftLeg->GetRelativeLocation().Z;
+    const float NeededDrop = HipToGround - ReedGait::HipHeightFor((Stride.HalfStance + 4.f * RunAlpha) * GaitWeight) +
+        FMath::Max(0.f, -BobSize * 0.5f); // Allow for the run lean and bob as well.
+    HipDrop = FMath::FInterpTo(HipDrop, FMath::Max(1.5f, NeededDrop) * (1.f - AirWeight), DeltaSeconds, 14.f);
+
+    const float Step = FMath::Min(DeltaSeconds, 0.033f);
+    const FVector2D LeanTarget(-FMath::Clamp(Acceleration.X / 2048.0, -1.2, 1.2) * LeanDegrees,
+        FMath::Clamp(Acceleration.Y / 2048.0, -1.2, 1.2) * LeanDegrees);
+    LeanVelocity += ((LeanTarget - Lean) * LeanStiffness - LeanVelocity * LeanDamping) * Step;
+    Lean += LeanVelocity * Step;
+}
+
+void AReedPlayer::PoseLegs(float DeltaSeconds, float KickAlpha)
+{
+    const FTransform Body = RiderBody->GetRelativeTransform();
+    const float GroundZ = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FloorGap;
+    const float Lift = FMath::Lerp(8.f, 24.f, RunAlpha) * GaitWeight;
+    const float RiseAlpha = FMath::Clamp(GetVelocity().Z / 420.f, -1.f, 1.f);
+
+    auto PoseLeg = [&](USceneComponent* Leg, USceneComponent* Knee, float Phase, const ReedGait::FLegPose& Rise,
+        const ReedGait::FLegPose& Apex, const ReedGait::FLegPose& Fall, float Kick, bool& bPlanted,
+        float& Pitch, float& Roll, float& Bend)
+    {
+        const FVector Rest = FRotator(0.f, HipYaw, 0.f).RotateVector(FVector(0.0, Leg->GetRelativeLocation().Y, 0.0));
+        // Turning carries each foot round the body, so the feet can differ in speed and direction.
+        const FVector Ground = GaitVelocity + FVector(-Rest.Y, Rest.X, 0.0) * GaitTurnRate;
+        const FVector Half = GaitCadence > 0.01f
+            ? (Ground * (GaitDuty * 0.5f / GaitCadence)).GetClampedToMaxSize(42.0) * GaitWeight : FVector::ZeroVector;
+        float Travel, Raise;
+        ReedGait::SoleAt(Phase, GaitDuty, Travel, Raise);
+        bPlanted = Raise <= 0.f && AirWeight < 0.05f && GaitWeight > 0.95f && KickAlpha * Kick <= 0.f;
+
+        const FVector Sole = Rest + Half * Travel + FVector(0.0, 0.0, GroundZ + Raise * Lift);
+        const ReedGait::FLegPose Walk = ReedGait::SolveLeg(
+            Body.InverseTransformPositionNoScale(Sole) - Leg->GetRelativeLocation());
+
+        const ReedGait::FLegPose& Air = RiseAlpha >= 0.f ? Rise : Fall;
+        const float AirAlpha = FMath::Abs(RiseAlpha);
+        auto Mix = [&](float OnGround, float AtApex, float InAir)
+        {
+            return FMath::Lerp(OnGround, FMath::Lerp(AtApex, InAir, AirAlpha), AirWeight);
+        };
+        const float WantPitch = FMath::Lerp(Mix(Walk.Pitch, Apex.Pitch, Air.Pitch), 68.f, KickAlpha * Kick);
+        const float WantKnee = FMath::Lerp(Mix(Walk.Knee, Apex.Knee, Air.Knee), -8.f, KickAlpha * Kick);
+        Pitch = FMath::Lerp(Pitch, WantPitch, LegBlend);
+        Roll = FMath::Lerp(Roll, Mix(Walk.Roll, Apex.Roll, Air.Roll), LegBlend);
+        Bend = FMath::Lerp(Bend, WantKnee, LegBlend);
+        Leg->SetRelativeRotation(FRotator(Pitch, 0.f, Roll));
+        Knee->SetRelativeRotation(FRotator(Bend, 0.f, 0.f));
+    };
+
+    // Ease out of the saddle pose, then follow the gait exactly.
+    LegBlend = FMath::Min(1.f, LegBlend + DeltaSeconds / 0.25f);
+    const float Cycle = WalkPhase / UE_TWO_PI;
+    float RightRoll = -CurrentLegRoll;
+    PoseLeg(LeftLeg, LeftShin, Cycle, {36.f, 4.f, -60.f}, {44.f, 6.f, -74.f}, {18.f, 7.f, -26.f}, 0.f,
+        bLeftPlanted, CurrentLeftLegPitch, CurrentLegRoll, CurrentLeftKnee);
+    PoseLeg(RightLeg, RightShin, Cycle + 0.5f, {-12.f, -4.f, -22.f}, {20.f, -6.f, -54.f}, {6.f, -7.f, -18.f}, 1.f,
+        bRightPlanted, CurrentRightLegPitch, RightRoll, CurrentRightKnee);
+}
 
 void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
 {
@@ -49,7 +206,11 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     float TargetLeftKnee = 0.f;
     float TargetRightKnee = 0.f;
     float TargetLegRoll = 0.f;
-    float BobZ = 0.f;
+    float BodyZ = 0.f;
+    float ChestTwist = 0.f;
+    float CloakFlutter = 0.f;
+    float LeftSwing = 0.f;
+    float RightSwing = 0.f;
     FVector QuirkOffset = FVector::ZeroVector;
     FQuat QuirkQuat = FQuat::Identity;
 
@@ -57,7 +218,10 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     if (const AController* C = GetController())
     {
         const float YawDiff = FRotator::NormalizeAxis(C->GetControlRotation().Yaw - GetActorRotation().Yaw);
-        TargetHeadYaw = FMath::Clamp(YawDiff * 0.45f, -30.f, 30.f);
+        // On foot the body can face away from the camera. Look ahead again before the neck has to flip sides.
+        const float LookFade = FMath::Clamp((150.f - FMath::Abs(YawDiff)) / 50.f, 0.f, 1.f);
+        TargetHeadYaw = MountedWyrm ? FMath::Clamp(YawDiff * 0.45f, -30.f, 30.f)
+            : FMath::Clamp(YawDiff * 0.8f, -HeadLimit, HeadLimit) * LookFade;
     }
 
     if (MountedWyrm)
@@ -84,6 +248,9 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         // UE roll sign: +Roll splays left leg (-Y) outward; -Roll splays right leg (+Y) outward.
         TargetLegRoll = 34.f;
         bHasPrevGroundYaw = false;
+        GaitVelocity = FVector::ZeroVector;
+        Lean = LeanVelocity = FVector2D::ZeroVector;
+        GaitTurnRate = GaitWeight = AirWeight = HipYaw = FallSpeed = LegBlend = 0.f;
 
         if (DashQuirkTimer > 0.f)
         {
@@ -94,73 +261,52 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     else
     {
         MountBlendAlpha = 1.f;
-        const float CurYaw = GetActorRotation().Yaw;
-        float YawRate = 0.f;
-        if (bHasPrevGroundYaw && DeltaSeconds > KINDA_SMALL_NUMBER)
-        {
-            YawRate = FMath::Clamp(FRotator::NormalizeAxis(CurYaw - PrevGroundYaw) / DeltaSeconds, -260.f, 260.f);
-        }
-        PrevGroundYaw = CurYaw;
-        bHasPrevGroundYaw = true;
-
-        const float GroundSpeed = GetVelocity().Size2D();
-        const bool bFalling = GetCharacterMovement() && GetCharacterMovement()->IsFalling();
+        const bool bFalling = GetCharacterMovement()->IsFalling();
         if (bFalling)
         {
-            TargetLeftLegPitch = 20.f;
-            TargetRightLegPitch = -14.f;
-            TargetLeftKnee = -36.f;
-            TargetRightKnee = -18.f;
-            TargetLeftArmPitch = -24.f;
-            TargetRightArmPitch = -24.f;
-            TargetLeftElbow = 28.f;
-            TargetRightElbow = 28.f;
-            TargetCloakPitch = -48.f + FMath::Sin(TimeSec * 12.f) * 5.f;
+            FallSpeed = FMath::Max(FallSpeed, static_cast<float>(-GetVelocity().Z));
         }
-        else if (GroundSpeed > 15.f)
+        else if (FallSpeed > 0.f)
         {
-            const float RateScale = bSprinting ? 1.25f : 1.0f;
-            WalkPhase += DeltaSeconds * FMath::Clamp(GroundSpeed / 120.f, 2.f, 10.f) * RateScale;
-            const float SwingAmp = FMath::Clamp(GroundSpeed / 460.f, 0.f, 1.2f);
-            const float SinP = FMath::Sin(WalkPhase);
-            const float CosP = FMath::Cos(WalkPhase);
-            const float LegSwing = SinP * 32.f * SwingAmp;
-            const float ArmSwing = -SinP * 28.f * SwingAmp;
-            TargetLeftLegPitch = LegSwing;
-            TargetRightLegPitch = -LegSwing;
-            TargetLeftKnee = -FMath::Max(0.f, -CosP) * (bSprinting ? 55.f : 38.f) * SwingAmp;
-            TargetRightKnee = -FMath::Max(0.f, CosP) * (bSprinting ? 55.f : 38.f) * SwingAmp;
-            TargetLeftArmPitch = ArmSwing;
-            TargetRightArmPitch = -ArmSwing;
-            TargetLeftElbow = FMath::Lerp(28.f, bSprinting ? 72.f : 50.f, FMath::Max(0.f, -SinP));
-            TargetRightElbow = FMath::Lerp(28.f, bSprinting ? 72.f : 50.f, FMath::Max(0.f, SinP));
-            TargetChestYaw = SinP * (bSprinting ? 13.f : 7.f) * SwingAmp;
-            BobZ = FMath::Abs(SinP) * (bSprinting ? 5.0f : 2.8f) * SwingAmp;
-            TargetRiderRoll = FMath::Clamp(-YawRate * 0.045f, -10.f, 10.f);
-            TargetCloakPitch = (bSprinting ? -42.f : -22.f) * FMath::Clamp(SwingAmp, 0.4f, 1.f) + FMath::Sin(WalkPhase * 2.f) * 5.f;
-            if (bSprinting)
+            if (FallSpeed > 150.f)
             {
-                TargetRiderPitch = -10.f;
+                LandingDipTimer = LandingTime;
+                LandingDipDepth = FMath::GetMappedRangeValueClamped(
+                    FVector2f(150.f, 1000.f), FVector2f(3.f, 18.f), FallSpeed);
             }
+            FallSpeed = 0.f;
         }
-        else
+        // Drops quickly and recovers slowly. The planted feet bend the knees.
+        const float Dip = LandingDipTimer > 0.f
+            ? FMath::Sin(FMath::Pow(1.f - LandingDipTimer / LandingTime, 0.6f) * PI) * LandingDipDepth : 0.f;
+
+        UpdateGait(DeltaSeconds);
+        const float Breath = FMath::Sin(TimeSec * 2.618f) * (1.f - GaitWeight) * (1.f - AirWeight);
+        BodyZ = GaitBob - HipDrop - Dip + Breath * 0.6f;
+        const FVector TravelDir = GaitVelocity / FMath::Max(GaitVelocity.Size(), 60.0);
+        TargetRiderPitch = -10.f * RunAlpha * TravelDir.X;
+        TargetRiderRoll = 5.f * RunAlpha * TravelDir.Y;
+        TargetChestPitch = Breath * 1.8f - Dip * 0.7f;
+        TargetCloakPitch = -8.f + Breath * 2.2f - 36.f * RunAlpha * FMath::Max(0.f, TravelDir.X);
+        CloakFlutter = FMath::Sin(WalkPhase * 2.f) * 5.f * RunAlpha * GaitWeight;
+        TargetLeftArmPitch = TargetRightArmPitch = -6.f * RunAlpha;
+        TargetLeftElbow = TargetRightElbow = FMath::Lerp(14.f, 74.f, RunAlpha) + Dip;
+        if (bFalling)
         {
-            // Idle breathing rhythm & gentle cloak settle.
-            const float Breath = FMath::Sin(TimeSec * 2.618f);
-            TargetChestPitch = Breath * 1.8f;
-            BobZ = Breath * 0.9f;
-            TargetCloakPitch = -8.f + Breath * 2.2f;
+            const float Rise = FMath::Clamp(GetVelocity().Z / 420.f, -1.f, 1.f);
+            // Drive the arms up on takeoff, gather at the apex, then spread them for balance.
+            TargetLeftArmPitch = Rise > 0.f ? FMath::Lerp(28.f, 62.f, Rise) : FMath::Lerp(28.f, 50.f, -Rise);
+            TargetRightArmPitch = Rise > 0.f ? FMath::Lerp(20.f, -26.f, Rise) : FMath::Lerp(20.f, 50.f, -Rise);
+            TargetLeftElbow = TargetRightElbow = FMath::Lerp(46.f, 24.f, FMath::Max(0.f, -Rise));
+            TargetLeftArmYaw = -58.f * FMath::Max(0.f, -Rise);
+            TargetRightArmYaw = -TargetLeftArmYaw;
+            TargetRiderPitch = Rise > 0.f ? -5.f * Rise : 4.f * Rise;
+            TargetCloakPitch = FMath::Lerp(-30.f, Rise > 0.f ? -12.f : -64.f, FMath::Abs(Rise));
+            CloakFlutter = FMath::Sin(TimeSec * 12.f) * 5.f * AirWeight;
         }
-        if (LandingDipTimer > 0.f)
-        {
-            const float Dip = FMath::Sin((LandingDipTimer / 0.22f) * PI);
-            TargetLeftLegPitch = FMath::Lerp(TargetLeftLegPitch, 26.f, Dip);
-            TargetRightLegPitch = FMath::Lerp(TargetRightLegPitch, 26.f, Dip);
-            TargetLeftKnee = FMath::Lerp(TargetLeftKnee, -44.f, Dip);
-            TargetRightKnee = FMath::Lerp(TargetRightKnee, -44.f, Dip);
-            TargetLeftElbow = FMath::Lerp(TargetLeftElbow, 42.f, Dip);
-            TargetRightElbow = FMath::Lerp(TargetRightElbow, 42.f, Dip);
-        }
+        ArmFreedom = FMath::FInterpTo(ArmFreedom, HornPoseRemaining > 0.f || IsHoldingItem() ? 0.f : 1.f, DeltaSeconds, 12.f);
+        LeftSwing = RightSwing = ArmFreedom;
+        ChestTwist = -FMath::Lerp(5.f, 13.f, RunAlpha) * SwingForward * FMath::Lerp(0.25f, 1.f, ArmFreedom);
         const AReedBall* HeldBall = nullptr;
         const AReedMat* HeldMat = nullptr;
         TArray<AActor*> Attached;
@@ -171,9 +317,8 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
             if (!HeldMat) HeldMat = Cast<AReedMat>(Actor);
         }
 
-        const float CarryBob = GroundSpeed > 15.f
-            ? FMath::Sin(WalkPhase * 2.f) * 2.5f
-            : FMath::Sin(TimeSec * 2.618f) * 1.2f;
+        // The item rides on the capsule, so raise the hands as the body dips.
+        const float CarryBob = -BodyZ;
 
         if (HornPoseRemaining > 0.f)
         {
@@ -219,7 +364,7 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
             TargetRightArmPitch = 44.f + CarryBob;
             TargetRightElbow = 44.f;
             TargetRightArmYaw = 10.f;
-            TargetLeftArmPitch *= 0.6f;
+            LeftSwing = 0.6f;
         }
 
         if (ActionAlpha > 0.f)
@@ -229,11 +374,10 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
                 TargetRightArmPitch = FMath::Lerp(TargetRightArmPitch, 86.f, ActionAlpha);
                 TargetRightElbow = FMath::Lerp(TargetRightElbow, 10.f, ActionAlpha);
                 TargetChestYaw += -22.f * ActionAlpha;
+                RightSwing *= 1.f - ActionAlpha;
             }
             else if (ActionAnimKind == 2) // Kick
             {
-                TargetRightLegPitch = FMath::Lerp(TargetRightLegPitch, 68.f, ActionAlpha);
-                TargetRightKnee = FMath::Lerp(TargetRightKnee, 8.f, ActionAlpha);
                 TargetRiderPitch += 8.f * ActionAlpha;
             }
             else if (ActionAnimKind == 3 && !HeldBall && !HeldMat) // Interact reach
@@ -257,14 +401,16 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     CurrentRightElbow = FMath::FInterpTo(CurrentRightElbow, TargetRightElbow, DeltaSeconds, InterpSpeed);
     CurrentLeftArmYaw = FMath::FInterpTo(CurrentLeftArmYaw, TargetLeftArmYaw, DeltaSeconds, InterpSpeed);
     CurrentRightArmYaw = FMath::FInterpTo(CurrentRightArmYaw, TargetRightArmYaw, DeltaSeconds, InterpSpeed);
-    CurrentLeftLegPitch = FMath::FInterpTo(CurrentLeftLegPitch, TargetLeftLegPitch, DeltaSeconds, InterpSpeed);
-    CurrentRightLegPitch = FMath::FInterpTo(CurrentRightLegPitch, TargetRightLegPitch, DeltaSeconds, InterpSpeed);
-    CurrentLeftKnee = FMath::FInterpTo(CurrentLeftKnee, TargetLeftKnee, DeltaSeconds, InterpSpeed);
-    CurrentRightKnee = FMath::FInterpTo(CurrentRightKnee, TargetRightKnee, DeltaSeconds, InterpSpeed);
-    CurrentLegRoll = FMath::FInterpTo(CurrentLegRoll, TargetLegRoll, DeltaSeconds, InterpSpeed);
 
+    float ChestYaw = CurrentChestYaw;
     if (MountedWyrm)
     {
+        CurrentLeftLegPitch = FMath::FInterpTo(CurrentLeftLegPitch, TargetLeftLegPitch, DeltaSeconds, InterpSpeed);
+        CurrentRightLegPitch = FMath::FInterpTo(CurrentRightLegPitch, TargetRightLegPitch, DeltaSeconds, InterpSpeed);
+        CurrentLeftKnee = FMath::FInterpTo(CurrentLeftKnee, TargetLeftKnee, DeltaSeconds, InterpSpeed);
+        CurrentRightKnee = FMath::FInterpTo(CurrentRightKnee, TargetRightKnee, DeltaSeconds, InterpSpeed);
+        CurrentLegRoll = FMath::FInterpTo(CurrentLegRoll, TargetLegRoll, DeltaSeconds, InterpSpeed);
+
         // Wyrm root sits at (0, 0, -82); saddle cushion top is at local Z ~ +49 (-33 player space).
         // SeatedOffset (4, 0, 92) seats RiderBody at (4, 0, +10) cleanly on top of the saddle.
         const FVector WyrmPivotOffset(0.0, 0.0, -82.0);
@@ -275,116 +421,66 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         const float ArcZ = FMath::Sin(SmoothAlpha * PI) * 28.f;
         RiderBody->SetRelativeLocation(FMath::Lerp(FVector(0.0, 0.0, -10.0), TargetLoc, SmoothAlpha) + FVector(0.0, 0.0, ArcZ));
         RiderBody->SetRelativeRotation(QuirkQuat * LeanRot);
+        LeftLeg->SetRelativeRotation(FRotator(CurrentLeftLegPitch, 0.f, CurrentLegRoll));
+        RightLeg->SetRelativeRotation(FRotator(CurrentRightLegPitch, 0.f, -CurrentLegRoll));
+        LeftShin->SetRelativeRotation(FRotator(CurrentLeftKnee, 0.f, 0.f));
+        RightShin->SetRelativeRotation(FRotator(CurrentRightKnee, 0.f, 0.f));
     }
     else
     {
-        const float DipZ = (LandingDipTimer > 0.f)
-            ? -12.f * FMath::Sin((LandingDipTimer / 0.22f) * PI)
-            : 0.f;
-        RiderBody->SetRelativeLocation(FVector(0.0, 0.0, DipZ + BobZ));
-        RiderBody->SetRelativeRotation(FRotator(CurrentRiderPitch, 0.f, CurrentRiderRoll));
+        const float PelvisTwist = 5.f * SwingForward;
+        const FQuat LeanRot = FRotator(CurrentRiderPitch + Lean.X, 0.f, CurrentRiderRoll + Lean.Y).Quaternion();
+        RiderBody->SetRelativeLocation(FVector(0.0, 0.0, BodyZ));
+        RiderBody->SetRelativeRotation(LeanRot * FRotator(0.f, HipYaw + PelvisTwist, 0.f).Quaternion());
+        PoseLegs(DeltaSeconds, ActionAnimKind == 2 ? ActionAlpha : 0.f);
+        // The chest keeps facing the way the actor does while the hips work beneath it.
+        ChestYaw += ChestTwist - HipYaw - PelvisTwist;
     }
 
-    if (ChestPivot) ChestPivot->SetRelativeRotation(FRotator(CurrentChestPitch, CurrentChestYaw, 0.f));
-    if (HeadPivot) HeadPivot->SetRelativeRotation(FRotator(0.f, CurrentHeadYaw, 0.f));
-    if (CloakPivot) CloakPivot->SetRelativeRotation(FRotator(CurrentCloakPitch, 0.f, 0.f));
-    if (LeftArm) LeftArm->SetRelativeRotation(FRotator(CurrentLeftArmPitch, CurrentLeftArmYaw, 0.f));
-    if (RightArm) RightArm->SetRelativeRotation(FRotator(CurrentRightArmPitch, CurrentRightArmYaw, 0.f));
-    if (LeftForearm) LeftForearm->SetRelativeRotation(FRotator(CurrentLeftElbow, 0.f, 0.f));
-    if (RightForearm) RightForearm->SetRelativeRotation(FRotator(CurrentRightElbow, 0.f, 0.f));
-    if (LeftLeg) LeftLeg->SetRelativeRotation(FRotator(CurrentLeftLegPitch, 0.f, CurrentLegRoll));
-    if (RightLeg) RightLeg->SetRelativeRotation(FRotator(CurrentRightLegPitch, 0.f, -CurrentLegRoll));
-    if (LeftShin) LeftShin->SetRelativeRotation(FRotator(CurrentLeftKnee, 0.f, 0.f));
-    if (RightShin) RightShin->SetRelativeRotation(FRotator(CurrentRightKnee, 0.f, 0.f));
+    // Swing comes straight from the gait. Filtering it would lag a fast run.
+    const float ArmSwing = SwingForward * FMath::Lerp(12.f, 44.f, RunAlpha);
+    LeftSwing *= -ArmSwing;
+    RightSwing *= ArmSwing;
+    if (ChestPivot) ChestPivot->SetRelativeRotation(FRotator(CurrentChestPitch, ChestYaw, 0.f));
+    if (HeadPivot) HeadPivot->SetRelativeRotation(FRotator(0.f, CurrentHeadYaw - ChestTwist, 0.f));
+    if (CloakPivot) CloakPivot->SetRelativeRotation(FRotator(CurrentCloakPitch + CloakFlutter, 0.f, 0.f));
+    if (LeftArm) LeftArm->SetRelativeRotation(FRotator(CurrentLeftArmPitch + LeftSwing, CurrentLeftArmYaw, 0.f));
+    if (RightArm) RightArm->SetRelativeRotation(FRotator(CurrentRightArmPitch + RightSwing, CurrentRightArmYaw, 0.f));
+    if (LeftForearm) LeftForearm->SetRelativeRotation(FRotator(CurrentLeftElbow + LeftSwing * 0.3f, 0.f, 0.f));
+    if (RightForearm) RightForearm->SetRelativeRotation(FRotator(CurrentRightElbow + RightSwing * 0.3f, 0.f, 0.f));
 }
 
 void AReedPlayer::UpdateOnFoot(float DeltaSeconds)
 {
     bHasLastAimYaw = false;
-    if (UCharacterMovementComponent* Move = GetCharacterMovement())
-    {
-        if (Move->IsMovingOnGround())
-        {
-            if (bWasFallingOnFoot)
-            {
-                LandingDipTimer = 0.22f;
-                bUsedCoyoteJump = false;
-                if (JumpBufferTimer > 0.f && IsLocallyControlled())
-                {
-                    Jump();
-                    JumpBufferTimer = 0.f;
-                    bUsedCoyoteJump = true;
-                }
-            }
-            CoyoteTimer = 0.14f;
-        }
-        else
-        {
-            CoyoteTimer = FMath::Max(0.f, CoyoteTimer - DeltaSeconds);
-        }
-        JumpBufferTimer = FMath::Max(0.f, JumpBufferTimer - DeltaSeconds);
-        bWasFallingOnFoot = Move->IsFalling();
+    UReedLocomotion* Move = GetLocomotion();
+    if (!Move || !IsLocallyControlled()) return; // Remote input arrives in saved moves.
 
-        switch (AReedClearing::SurfaceAt(GetWorld(), GetActorLocation()))
-        {
-        case EReedSurface::Clay:
-            Move->MaxWalkSpeed = bSprinting ? 540.f : 480.f;
-            Move->GroundFriction = 0.65f;
-            Move->BrakingDecelerationWalking = 160.f;
-            Move->MaxAcceleration = 480.f;
-            break;
-        case EReedSurface::Shallows:
-        {
-            const bool bAtFord = AReedClearing::IsFord(GetActorLocation());
-            bool bHasCurrentSense = false;
-            if (bAtFord)
-            {
-                for (TActorIterator<AReedCreature> It(GetWorld()); It; ++It)
-                {
-                    if (It->Slot == Slot)
-                    {
-                        bHasCurrentSense = It->bHasCurrentSense;
-                        break;
-                    }
-                }
-            }
-            if (bAtFord && bHasCurrentSense)
-            {
-                Move->MaxWalkSpeed = bSprinting ? 580.f : 450.f;
-                Move->GroundFriction = 7.f;
-                Move->BrakingDecelerationWalking = 1800.f;
-                Move->MaxAcceleration = 1800.f;
-            }
-            else
-            {
-                Move->MaxWalkSpeed = bSprinting ? 390.f : 320.f;
-                Move->GroundFriction = 3.5f;
-                Move->BrakingDecelerationWalking = 900.f;
-                Move->MaxAcceleration = 1200.f;
-                if (!bAtFord && IsLocallyControlled() && AReedClearing::IsSurgeActive(GetWorld()->GetTimeSeconds()))
-                {
-                    AddMovementInput(FVector(0.0, 1.0, 0.0), 0.35f);
-                }
-            }
-            break;
-        }
-        case EReedSurface::Grass:
-        case EReedSurface::Mat:
-        default:
-            Move->MaxWalkSpeed = bSprinting ? 680.f : 460.f;
-            Move->GroundFriction = 8.f;
-            Move->BrakingDecelerationWalking = 2048.f;
-            Move->MaxAcceleration = 2048.f;
-            break;
-        }
+    AimFacingTimer = FMath::Max(0.f, AimFacingTimer - DeltaSeconds);
+    Move->bFaceAim = AimFacingTimer > 0.f || IsHoldingItem();
+
+    if (bWasFallingOnFoot && Move->IsMovingOnGround() && JumpBufferTimer > 0.f)
+    {
+        Jump();
+        JumpBufferTimer = 0.f;
+    }
+    JumpBufferTimer = FMath::Max(0.f, JumpBufferTimer - DeltaSeconds);
+    bWasFallingOnFoot = Move->IsFalling();
+
+    if (AReedClearing::SurfaceAt(GetWorld(), GetActorLocation()) == EReedSurface::Shallows &&
+        !AReedClearing::IsFord(GetActorLocation()) && AReedClearing::IsSurgeActive(GetWorld()->GetTimeSeconds()))
+    {
+        AddMovementInput(FVector(0.0, 1.0, 0.0), 0.35f);
     }
 }
 
 void AReedPlayer::MoveOnFoot(float Forward, float Right)
 {
-    const bool bMovingOnFoot = (Forward > 0.1f || FMath::Abs(Right) > 0.1f);
+    // Hands full means facing the camera, where a backpedal is never a sprint.
+    const bool bMovingOnFoot = FMath::Abs(Forward) > 0.1f || FMath::Abs(Right) > 0.1f;
+    const bool bCanSprint = bMovingOnFoot && (Forward > -0.1f || !IsHoldingItem());
     if (!bMovingOnFoot) bGamepadSprintToggled = false;
-    const bool bWantedSprint = (bSprintKeyDown || bGamepadSprintToggled) && bMovingOnFoot;
+    const bool bWantedSprint = (bSprintKeyDown || bGamepadSprintToggled) && bCanSprint;
 #if WITH_EDITOR
     const bool bReadSprintInput = Scenario.IsEmpty();
 #else
@@ -394,35 +490,16 @@ void AReedPlayer::MoveOnFoot(float Forward, float Right)
     {
         SetSprinting(bWantedSprint);
     }
-    if (Forward != 0.f) AddMovementInput(GetActorForwardVector(), Forward);
-    if (Right != 0.f) AddMovementInput(GetActorRightVector(), Right);
+    const FRotationMatrix Heading(FRotator(0.f, MountedWyrm ? GetActorRotation().Yaw : GetControlRotation().Yaw, 0.f));
+    if (Forward != 0.f) AddMovementInput(Heading.GetUnitAxis(EAxis::X), Forward);
+    if (Right != 0.f) AddMovementInput(Heading.GetUnitAxis(EAxis::Y), Right);
 }
 
 void AReedPlayer::SetSprinting(bool bInSprinting)
 {
-    if (bSprinting == bInSprinting) return;
-    bSprinting = bInSprinting;
-    if (!HasAuthority())
-    {
-        ServerSetSprinting(bInSprinting);
-    }
-}
-
-void AReedPlayer::ServerSetSprinting_Implementation(bool bNewSprinting)
-{
-    bSprinting = MountedWyrm ? false : bNewSprinting;
-}
-
-void AReedPlayer::ServerCoyoteJump_Implementation()
-{
-    if (MountedWyrm) return;
-    UCharacterMovementComponent* Move = GetCharacterMovement();
-    if (Move && Move->IsFalling() && CoyoteTimer > 0.f && !bUsedCoyoteJump)
-    {
-        LaunchCharacter(FVector(0.f, 0.f, Move->JumpZVelocity), false, true);
-        CoyoteTimer = 0.f;
-        bUsedCoyoteJump = true;
-    }
+    // Saved moves carry this to the server, which sets bSprinting for everyone else.
+    bSprinting = bInSprinting && !MountedWyrm;
+    if (UReedLocomotion* Move = GetLocomotion()) Move->bWantsToSprint = bSprinting;
 }
 
 void AReedPlayer::OnSprintOrSurgePressed()
@@ -458,19 +535,11 @@ void AReedPlayer::JumpOrWingbeatPressed()
     }
     else
     {
-        UCharacterMovementComponent* Move = GetCharacterMovement();
-        if (Move && Move->IsMovingOnGround())
+        // Coyote time is part of the predicted move, so a late jump is an ordinary jump.
+        const UReedLocomotion* Move = GetLocomotion();
+        if (Move && (Move->IsMovingOnGround() || (Move->CoyoteRemaining > 0.f && JumpCurrentCount == 0)))
         {
             Jump();
-            CoyoteTimer = 0.f;
-            bUsedCoyoteJump = true;
-        }
-        else if (Move && CoyoteTimer > 0.f && !bUsedCoyoteJump)
-        {
-            LaunchCharacter(FVector(0.f, 0.f, Move->JumpZVelocity), false, true);
-            if (!HasAuthority()) ServerCoyoteJump();
-            CoyoteTimer = 0.f;
-            bUsedCoyoteJump = true;
         }
         else
         {
