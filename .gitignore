@@ -10,3 +10,4 @@
 /game/.vs/
 *.sln
 *.code-workspace
+__pycache__/
