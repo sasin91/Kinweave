@@ -18,6 +18,7 @@
 #include "EngineUtils.h"
 #include "Misc/App.h"
 #include "ReedMat.h"
+#include "ReedSettings.h"
 #include "ReedShapes.h"
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
@@ -30,6 +31,8 @@ TAutoConsoleVariable<float> MusicVolume(TEXT("kinweave.MusicVolume"), 1.f,
     TEXT("Local music level, from 0 (wind only) to 1 (default)."));
 
 // Homewind leaves room for players within earshot, then drifts back in.
+constexpr float BaseExposure = 0.35f;
+
 constexpr double JamEarshot = 3500.;
 constexpr float JamRest = 6.f;
 constexpr float JamFloor = .01f;
@@ -228,6 +231,8 @@ EReedSurface AReedClearing::SurfaceAt(UWorld* World, const FVector& Location)
 void AReedClearing::BeginPlay()
 {
     Super::BeginPlay();
+    // Loading a map resets the audio device's master volume.
+    if (const UReedSettings* Settings = GetNetMode() == NM_DedicatedServer ? nullptr : UReedSettings::Get()) Settings->ApplySound();
     if (GetNetMode() != NM_DedicatedServer && GetWorld()->AllowAudioPlayback() && GetWorld()->GetAudioDeviceRaw())
     {
         bPlayingWind = true;
@@ -321,7 +326,8 @@ void AReedClearing::BeginPlay()
             PPV->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
             PPV->Settings.AutoExposureApplyPhysicalCameraExposure = false;
             PPV->Settings.bOverride_AutoExposureBias = true;
-            PPV->Settings.AutoExposureBias = 0.35f;
+            PPV->Settings.AutoExposureBias = BaseExposure;
+            ViewSettings = PPV;
             PPV->Settings.bOverride_ColorSaturation = true;
             PPV->Settings.ColorSaturation = FVector4(1.10, 1.10, 1.06, 1.0);
             PPV->Settings.bOverride_ColorContrast = true;
@@ -736,7 +742,7 @@ void AReedClearing::UpdateWindAudio(float DeltaSeconds)
     }
     const float Target = Listeners ? TotalExposure / Listeners : WindExposure;
     WindExposure = FMath::FInterpTo(WindExposure, Target, DeltaSeconds, 1.6f);
-    const float Volume = FMath::Clamp(WindVolume.GetValueOnGameThread(), 0.f, 1.f);
+    const float Volume = FMath::Clamp(WindVolume.GetValueOnGameThread(), 0.f, 1.f) * UReedSettings::Volume(EReedSound::Ambience);
     // Equal-power crossfade. The two SoundWaves keep their place through silent stretches.
     const float Angle = WindExposure * HALF_PI;
     const float BreezeGain = Volume * .52f * FMath::Max(0.f, FMath::Cos(Angle));
@@ -753,7 +759,7 @@ void AReedClearing::UpdateWindAudio(float DeltaSeconds)
     JamRemaining = FMath::Max(0.f, JamRemaining - DeltaSeconds);
     const bool bJamming = JamRemaining > 0.f;
     JamGain = FMath::FInterpTo(JamGain, bJamming ? JamFloor : 1.f, DeltaSeconds, bJamming ? 3.f : .35f);
-    const float Gain = .18f * MusicGain * JamGain * FMath::Clamp(MusicVolume.GetValueOnGameThread(), 0.f, 1.f);
+    const float Gain = .18f * MusicGain * JamGain * FMath::Clamp(MusicVolume.GetValueOnGameThread(), 0.f, 1.f) * UReedSettings::Volume(EReedSound::Music);
     if (!FMath::IsNearlyEqual(Homewind->VolumeMultiplier, Gain))
         Homewind->SetVolumeMultiplier(Gain);
 
@@ -776,6 +782,12 @@ void AReedClearing::Tick(float DeltaSeconds)
     if (GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
     {
         return;
+    }
+
+    if (APostProcessVolume* View = ViewSettings.Get())
+    {
+        const UReedSettings* Settings = UReedSettings::Get();
+        View->Settings.AutoExposureBias = BaseExposure + (Settings ? FMath::Clamp(Settings->Brightness, -1.f, 1.f) : 0.f);
     }
 
     VisualTime += DeltaSeconds;

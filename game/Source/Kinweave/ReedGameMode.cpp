@@ -6,7 +6,6 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericApplication.h"
-#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameMapsSettings.h"
@@ -30,6 +29,7 @@
 #include "ReedJam.h"
 #include "ReedMat.h"
 #include "ReedPlayer.h"
+#include "ReedSettings.h"
 #include "ReedWyrm.h"
 #include "Widgets/SWindow.h"
 
@@ -209,18 +209,6 @@ void AReedGameMode::StartPlay()
                     {
                         if (AReedPlayer* P = GetPlayerForSlot(2)) P->SetInvertLookY(bInvert);
                     };
-                    GuestCallbacks.OnToggleWindowMode = [this]()
-                    {
-                        if (UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
-                        {
-                            const bool bIsFull = Settings->GetFullscreenMode() != EWindowMode::Windowed;
-                            Settings->SetFullscreenMode(bIsFull ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
-                            Settings->ApplyResolutionSettings(false);
-                            Settings->SaveSettings();
-                        }
-                        RefreshMenuOptions(1);
-                        RefreshMenuOptions(2);
-                    };
                     GuestCallbacks.OnReturnToClearing = [this]()
                     {
                         SetGameMenuVisible(2, false);
@@ -354,10 +342,6 @@ void AReedGameMode::RefreshMenuOptions(int32 Slot)
         Opts.bInvertLookY = P->IsInvertLookY();
     }
     Opts.bShowHudChrome = bOverlayVisible;
-    if (const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
-    {
-        Opts.bFullscreen = Settings->GetFullscreenMode() != EWindowMode::Windowed;
-    }
     if (SlotOverlays[Slot - 1].IsValid())
     {
         SlotOverlays[Slot - 1]->SetMenuOptions(Opts);
@@ -399,18 +383,6 @@ void AReedGameMode::BindOverlayCallbacks(int32 Slot, const TSharedRef<SReedContr
     {
         if (AReedPlayer* P = GetPlayerForSlot(Slot)) P->SetInvertLookY(bInvert);
     };
-    Callbacks.OnToggleWindowMode = [this]()
-    {
-        if (UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
-        {
-            const bool bIsFull = Settings->GetFullscreenMode() != EWindowMode::Windowed;
-            Settings->SetFullscreenMode(bIsFull ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
-            Settings->ApplyResolutionSettings(false);
-            Settings->SaveSettings();
-        }
-        RefreshMenuOptions(1);
-        RefreshMenuOptions(2);
-    };
     Callbacks.OnReturnToClearing = [this, Slot]()
     {
         SetGameMenuVisible(Slot, false);
@@ -428,6 +400,46 @@ bool AReedGameMode::IsGameMenuVisible(int32 Slot) const
 {
     return (Slot == 1 || Slot == 2) ? bGameMenuVisible[Slot - 1] : false;
 }
+
+#if WITH_EDITOR
+// Opens one options tab in both windows. "save" stores choices and the next run's "load" reads them back.
+void AReedGameMode::CheckOptions(const FString& Page)
+{
+    UReedSettings* Settings = UReedSettings::Get();
+    if (!Settings)
+    {
+        UE_LOG(LogTemp, Error, TEXT("ReedTest options missing"));
+        return;
+    }
+    auto Report = [Settings](const TCHAR* Label)
+    {
+        auto Read = [](const TCHAR* Name) { return IConsoleManager::Get().FindConsoleVariable(Name)->GetInt(); };
+        UE_LOG(LogTemp, Display, TEXT("ReedTest options %s preset=%d fog=%d lumen=%d reflections=%d scale=%d music=%.2f brightness=%.2f mode=%d size=%dx%d"),
+            Label, Settings->GetPreset(), Read(TEXT("r.VolumetricFog")), Read(TEXT("r.Lumen.DiffuseIndirect.Allow")),
+            Read(TEXT("r.Lumen.Reflections.Allow")), Settings->GetRenderScale(), Settings->MusicVolume, Settings->Brightness,
+            static_cast<int32>(Settings->GetFullscreenMode()), Settings->GetScreenResolution().X, Settings->GetScreenResolution().Y);
+    };
+    Report(TEXT("start"));
+    if (Page == TEXT("save"))
+    {
+        Settings->SetPreset(0);
+        Settings->SetRenderScale(75);
+        Settings->MusicVolume = 0.25f;
+        Settings->Brightness = 0.5f;
+        Settings->SetScreenResolution(FIntPoint(1024, 576));
+        Settings->ApplyNonResolutionSettings();
+        Settings->SaveSettings();
+        Report(TEXT("low"));
+    }
+    const int32 Tab = Page == TEXT("sound") ? 1 : Page == TEXT("gameplay") ? 2 : 0;
+    for (int32 Slot = 1; Slot <= 2; ++Slot)
+    {
+        SetGameMenuVisible(Slot, true);
+        if (SlotOverlays[Slot - 1].IsValid()) SlotOverlays[Slot - 1]->ShowOptions(Tab);
+        else if (Slot == 2 && GuestWindow) GuestWindow->ShowOptions(Tab);
+    }
+}
+#endif
 
 void AReedGameMode::HandleEscape(int32 Slot)
 {

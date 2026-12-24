@@ -8,7 +8,8 @@ project="$PWD/game/Kinweave.uproject"
 game_port="${REEDWAKE_PORT:-7777}"
 world_port="${KINWEAVE_PORT:-8787}"
 flags=(-MULTIHOME=127.0.0.1 -nosplash)
-window=(-game -windowed -ResX=1280 -ResY=720)
+# Window mode and size come from the options menu (defaults in DefaultGameUserSettings.ini).
+window=(-game)
 case "${1:-}" in
     build)
         (cd web && cargo build --locked --bin clearing)
@@ -62,7 +63,7 @@ case "${1:-}" in
         if (( split_screen )); then
             local_args=(-game -windowed -ResX=1600 -ResY=800 -KinweaveSplitScreen ${extra_args[@]+"${extra_args[@]}"})
         else
-            local_args=(-game -windowed -ResX=1280 -ResY=720 -KinweaveDualWindow ${extra_args[@]+"${extra_args[@]}"})
+            local_args=(-game -KinweaveDualWindow ${extra_args[@]+"${extra_args[@]}"})
         fi
         if (( offline )); then
             local_args+=(-KinweaveOffline)

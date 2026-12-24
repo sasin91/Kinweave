@@ -384,6 +384,15 @@ void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
 #if WITH_EDITOR
     if (FParse::Param(FCommandLine::Get(), TEXT("ReedCheckViews")))
     {
+        FString Page;
+        if (FParse::Value(FCommandLine::Get(), TEXT("ReedMenu="), Page))
+        {
+            FTimerHandle MenuTimer;
+            World->GetTimerManager().SetTimer(MenuTimer, FTimerDelegate::CreateWeakLambda(this, [World, Page]()
+            {
+                if (AReedGameMode* Mode = World->GetAuthGameMode<AReedGameMode>()) Mode->CheckOptions(Page);
+            }), 2.f, false);
+        }
         FTimerHandle Timer;
         World->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, World]()
         {
@@ -413,6 +422,11 @@ void UReedGuestWindow::SetOverlayVisible(bool bVisible)
     {
         OverlayWidget->SetChromeVisible(bVisible);
     }
+}
+
+void UReedGuestWindow::ShowOptions(int32 Tab)
+{
+    if (OverlayWidget.IsValid()) OverlayWidget->ShowOptions(Tab);
 }
 
 void UReedGuestWindow::SetCharacterPaneVisible(bool bVisible)

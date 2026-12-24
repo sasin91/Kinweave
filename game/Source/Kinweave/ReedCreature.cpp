@@ -5,6 +5,7 @@
 #include "ReedInstrument.h"
 #include "ReedJam.h"
 #include "ReedPlayer.h"
+#include "ReedSettings.h"
 #include "ReedShapes.h"
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
@@ -560,7 +561,7 @@ void AReedCreature::WhistlePending()
     UAudioComponent* Part = WhistleVoices[WhistleVoice];
     Part->SetSound(WhistleSounds[Root]);
     Part->SetPitchMultiplier(FMath::Pow(2.f, (Semitones - WhistleRoots[Root]) / 12.f));
-    Part->SetVolumeMultiplier(.30f);
+    Part->SetVolumeMultiplier(.30f * UReedSettings::Volume(EReedSound::Instruments));
     Part->Play();
 }
 

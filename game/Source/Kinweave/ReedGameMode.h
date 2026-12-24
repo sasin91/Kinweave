@@ -45,6 +45,9 @@ public:
     void ToggleControlsOverlay();
     void ToggleCharacterPane(int32 Slot);
     void HandleEscape(int32 Slot);
+#if WITH_EDITOR
+    void CheckOptions(const FString& Page);
+#endif
     void SetGameMenuVisible(int32 Slot, bool bVisible);
     bool IsGameMenuVisible(int32 Slot) const;
     void UpdateHud(int32 Slot, const FReedHudState& State);

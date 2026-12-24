@@ -10,6 +10,7 @@
 #include "ReedClearing.h"
 #include "ReedJam.h"
 #include "ReedPlayer.h"
+#include "ReedSettings.h"
 #include "ReedShapes.h"
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
@@ -341,7 +342,7 @@ void AReedInstrument::SoundNote(AReedPlayer* Player, uint8 Degree)
         }
         Part->SetSound(FluteSounds[Root]);
         Part->SetPitchMultiplier(FMath::Pow(2.f, (Semitones - FluteRoots[Root]) / 12.f));
-        Part->SetVolumeMultiplier(bLastNoteHigh ? .40f : .48f);
+        Part->SetVolumeMultiplier((bLastNoteHigh ? .40f : .48f) * UReedSettings::Volume(EReedSound::Instruments));
         Part->FadeIn(FluteAttack);
     }
     else
@@ -349,7 +350,7 @@ void AReedInstrument::SoundNote(AReedPlayer* Player, uint8 Degree)
         // No two strokes of a hand land quite alike.
         Part->SetSound(DrumSounds[Degree]);
         Part->SetPitchMultiplier(FMath::FRandRange(.985f, 1.015f));
-        Part->SetVolumeMultiplier(FMath::FRandRange(.50f, .57f));
+        Part->SetVolumeMultiplier(FMath::FRandRange(.50f, .57f) * UReedSettings::Volume(EReedSound::Instruments));
         Part->Play();
     }
 }

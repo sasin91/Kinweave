@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -767,6 +768,32 @@ def test_dual_render():
             assert lit > total // 4, f"Dark scene in {logs / (view + '.png')}"
 
 
+def test_options():
+    """Choose low graphics and quieter music, then read them back in a new process and draw each tab."""
+    suffix = f"OptionsCheck{os.getpid()}"
+    saved = root / f"game/Saved_{suffix}"
+    try:
+        for page, label, expected in (
+            ("save", "start", "preset=3 fog=1 lumen=1 reflections=1 scale=0 music=1.00 brightness=0.00 mode=2 size=1280x720"),
+            ("graphics", "start", "preset=0 fog=0 lumen=0 reflections=0 scale=75 music=0.25 brightness=0.50 mode=2 size=1024x576"),
+            ("sound", "start", "preset=0 fog=0 lumen=0 reflections=0 scale=75 music=0.25 brightness=0.50 mode=2 size=1024x576"),
+        ):
+            with Session(None) as session:
+                game = session.unreal(
+                    f"options-{page}", "/Engine/Maps/Entry", "-game", "-KinweaveDualWindow", "-KinweaveOffline",
+                    "-ReedCheckViews", f"-ReedMenu={page}", f"-saveddirsuffix={suffix}", render=True,
+                )
+                result = wait_for_regex(game, rf"ReedTest options {label} ([^\r\n]+)", timeout=180)
+                assert result.group(1).strip() == expected, f"{page}: {result.group(1)}"
+                for view in ("pip-view", "moss-view"):
+                    result = wait_for_regex(game, rf"ReedTest {view} lit=(\d+)/(\d+) saved=1", timeout=90)
+                    lit, total = map(int, result.groups())
+                    assert lit > total // 4, f"Dark {view} with the {page} options"
+                    shutil.copy(saved / "ReedTest" / f"{view}.png", logs / f"options-{page}-{view}.png")
+    finally:
+        shutil.rmtree(saved, ignore_errors=True)
+
+
 def test_wind_audio():
     """Capture a real flight through SDL3 without using the desktop speakers."""
     with tempfile.TemporaryDirectory() as directory:
@@ -820,6 +847,7 @@ def main():
     # Opt in separately on hosts with a Vulkan-capable GPU.
     suites["dual_render"] = test_dual_render
     suites["wind_audio"] = test_wind_audio
+    suites["options"] = test_options
     unknown = [name for name in requested if name not in suites]
     if unknown:
         raise SystemExit(

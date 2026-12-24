@@ -16,7 +16,6 @@ struct FReedMenuOptions
     float MouseSensitivity = 1.0f;
     bool bInvertLookY = false;
     bool bShowHudChrome = true;
-    bool bFullscreen = false;
 };
 
 struct FReedMenuCallbacks
@@ -26,7 +25,6 @@ struct FReedMenuCallbacks
     TFunction<void()> OnToggleHudChrome;
     TFunction<void(float)> OnMouseSensitivityChanged;
     TFunction<void(bool)> OnInvertLookYChanged;
-    TFunction<void()> OnToggleWindowMode;
     TFunction<void()> OnReturnToClearing;
     TFunction<void()> OnExitGame;
 };
@@ -98,6 +96,8 @@ public:
     void SetMenuOptions(const FReedMenuOptions& InOptions);
     void SetGameMenuVisible(bool bVisible);
     bool IsGameMenuVisible() const { return bGameMenuVisible; }
+    // 0 graphics, 1 sound, 2 gameplay.
+    void ShowOptions(int32 Tab);
 
 private:
     enum class EMenuPage : uint8
@@ -124,6 +124,12 @@ private:
     TSharedRef<SWidget> BuildGameMenu();
     TSharedRef<SWidget> BuildGameMenuMainPage();
     TSharedRef<SWidget> BuildGameMenuOptionsPage();
+    TSharedRef<SWidget> BuildGraphicsOptions();
+    TSharedRef<SWidget> BuildSoundOptions();
+    TSharedRef<SWidget> BuildGameplayOptions();
+    TSharedRef<SWidget> MakeCycler(TFunction<FString()> Text, TFunction<void(int32)> OnStep);
+    TSharedRef<SWidget> MakeSlider(float Min, float Max, TFunction<float()> Get, TFunction<void(float)> Set,
+        TFunction<FString(float)> Format, TFunction<void()> OnDone);
     TSharedRef<SWidget> BuildGameMenuControlsPage();
     TSharedRef<SWidget> MakeGlassCard(
         const TSharedRef<SWidget>& Content,
@@ -201,6 +207,8 @@ private:
     TSharedPtr<SWidget> FlightBarWidget;
     TSharedPtr<SWidget> GameMenuScrimWidget;
     TSharedPtr<SWidgetSwitcher> GameMenuSwitcher;
+    TSharedPtr<SWidgetSwitcher> OptionsSwitcher;
+    int32 OptionsTab = 0;
 
     // Top-left controls chrome.
     TSharedPtr<STextBlock> TitleText;
@@ -253,10 +261,6 @@ private:
 
     // Centered Esc game menu.
     TSharedPtr<STextBlock> MenuCharPaneLabel;
-    TSharedPtr<STextBlock> MenuSensitivityValueText;
-    TSharedPtr<STextBlock> MenuInvertYValueText;
-    TSharedPtr<STextBlock> MenuHudChromeValueText;
-    TSharedPtr<STextBlock> MenuWindowModeValueText;
     TSharedPtr<STextBlock> MenuControlsKeys[NumMenuControlsRows];
     TSharedPtr<STextBlock> MenuControlsActions[NumMenuControlsRows];
 };

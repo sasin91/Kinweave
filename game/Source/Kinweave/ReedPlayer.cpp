@@ -15,7 +15,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -37,12 +36,18 @@
 #include "ReedJam.h"
 #include "ReedLocomotion.h"
 #include "ReedMat.h"
+#include "ReedSettings.h"
 #include "ReedWyrm.h"
 #include "Sound/SoundWave.h"
 #include "UObject/ConstructorHelpers.h"
 #include "TimerManager.h"
 #include "ReedGameMode.h"
 #include "ReedShapes.h"
+
+namespace
+{
+    constexpr float HornVolume = .48f;
+}
 
 AReedPlayer::AReedPlayer(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer.SetDefaultSubobjectClass<UReedLocomotion>(ACharacter::CharacterMovementComponentName))
@@ -81,7 +86,6 @@ AReedPlayer::AReedPlayer(const FObjectInitializer& ObjectInitializer)
     HornCall->SetupAttachment(HeadPivot);
     HornCall->bAutoActivate = false;
     HornCall->SetSound(Call.Object);
-    HornCall->SetVolumeMultiplier(.48f);
     FSoundAttenuationSettings Range;
     Range.AttenuationShapeExtents.X = 650.f;
     Range.FalloffDistance = 6500.f;
@@ -437,17 +441,6 @@ void AReedPlayer::EnsureClientOverlay()
         };
         Callbacks.OnMouseSensitivityChanged = [this](float Value) { SetMouseSensitivity(Value); };
         Callbacks.OnInvertLookYChanged = [this](bool bInvert) { SetInvertLookY(bInvert); };
-        Callbacks.OnToggleWindowMode = [this]()
-        {
-            if (UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
-            {
-                const bool bIsFull = Settings->GetFullscreenMode() != EWindowMode::Windowed;
-                Settings->SetFullscreenMode(bIsFull ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
-                Settings->ApplyResolutionSettings(false);
-                Settings->SaveSettings();
-            }
-            RefreshClientMenuOptions();
-        };
         Callbacks.OnReturnToClearing = [this]()
         {
             SetClientGameMenuVisible(false);
@@ -491,10 +484,6 @@ void AReedPlayer::RefreshClientMenuOptions()
     Opts.MouseSensitivity = MouseSensitivity;
     Opts.bInvertLookY = bInvertLookY;
     Opts.bShowHudChrome = bClientOverlayVisible;
-    if (const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
-    {
-        Opts.bFullscreen = Settings->GetFullscreenMode() != EWindowMode::Windowed;
-    }
     ClientOverlay->SetMenuOptions(Opts);
 }
 
@@ -1219,6 +1208,7 @@ void AReedPlayer::SoundHorn_Implementation()
     if (GetNetMode() == NM_DedicatedServer) return;
     HornPoseRemaining = 2.4f;
     Horn->SetVisibility(true, true);
+    HornCall->SetVolumeMultiplier(HornVolume * UReedSettings::Volume(EReedSound::Effects));
     HornCall->Play();
     for (TActorIterator<AReedClearing> It(GetWorld()); It; ++It) It->OnHornHeard();
 #if WITH_EDITOR

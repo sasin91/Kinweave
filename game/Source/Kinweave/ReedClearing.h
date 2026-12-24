@@ -100,5 +100,6 @@ private:
     TArray<FWindRibbonAnim> WindRibbons;
     TArray<FPennantAnim> Pennants;
     TArray<FRiverStreakAnim> RiverStreaks;
+    TWeakObjectPtr<class APostProcessVolume> ViewSettings;
     double VisualTime = 0.0;
 };
