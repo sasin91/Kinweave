@@ -373,7 +373,8 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     float TargetRightArmPitch = 0.f;
     float TargetLeftElbow = 14.f;
     float TargetRightElbow = 14.f;
-    float TargetArmYaw = 0.f;
+    float TargetLeftArmYaw = 0.f;
+    float TargetRightArmYaw = 0.f;
     float TargetLeftLegPitch = 0.f;
     float TargetRightLegPitch = 0.f;
     float TargetLeftKnee = 0.f;
@@ -405,7 +406,8 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         TargetRightArmPitch = 56.f;
         TargetLeftElbow = 32.f;
         TargetRightElbow = 32.f;
-        TargetArmYaw = 12.f;
+        TargetLeftArmYaw = 12.f;
+        TargetRightArmYaw = -12.f;
         TargetLeftLegPitch = 58.f;
         TargetRightLegPitch = 58.f;
         TargetLeftKnee = -62.f;
@@ -490,6 +492,55 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
             TargetLeftElbow = FMath::Lerp(TargetLeftElbow, 42.f, Dip);
             TargetRightElbow = FMath::Lerp(TargetRightElbow, 42.f, Dip);
         }
+        const AReedBall* HeldBall = nullptr;
+        const AReedMat* HeldMat = nullptr;
+        TArray<AActor*> Attached;
+        GetAttachedActors(Attached);
+        for (AActor* Actor : Attached)
+        {
+            if (!HeldBall) HeldBall = Cast<AReedBall>(Actor);
+            if (!HeldMat) HeldMat = Cast<AReedMat>(Actor);
+        }
+
+        const float CarryBob = GroundSpeed > 15.f
+            ? FMath::Sin(WalkPhase * 2.f) * 2.5f
+            : FMath::Sin(TimeSec * 2.618f) * 1.2f;
+
+        if (HeldBall)
+        {
+            const bool bLowOffer = HeldBall->GetRootComponent() &&
+                HeldBall->GetRootComponent()->GetRelativeLocation().Z < 0.0;
+            if (bLowOffer)
+            {
+                TargetChestPitch = -14.f;
+                TargetChestYaw *= 0.25f;
+                TargetLeftArmPitch = 40.f;
+                TargetRightArmPitch = 40.f;
+                TargetLeftElbow = 16.f;
+                TargetRightElbow = 16.f;
+                TargetLeftArmYaw = 6.f;
+                TargetRightArmYaw = -6.f;
+            }
+            else
+            {
+                TargetChestYaw *= 0.25f;
+                TargetLeftArmPitch = 60.f + CarryBob;
+                TargetRightArmPitch = 60.f + CarryBob;
+                TargetLeftElbow = 22.f;
+                TargetRightElbow = 22.f;
+                TargetLeftArmYaw = 3.f;
+                TargetRightArmYaw = -3.f;
+            }
+        }
+        else if (HeldMat)
+        {
+            TargetChestYaw *= 0.45f;
+            TargetRightArmPitch = 44.f + CarryBob;
+            TargetRightElbow = 44.f;
+            TargetRightArmYaw = 10.f;
+            TargetLeftArmPitch *= 0.6f;
+        }
+
         if (ActionAlpha > 0.f)
         {
             if (ActionAnimKind == 1) // Throw
@@ -504,7 +555,7 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
                 TargetRightKnee = FMath::Lerp(TargetRightKnee, 8.f, ActionAlpha);
                 TargetRiderPitch += 8.f * ActionAlpha;
             }
-            else if (ActionAnimKind == 3) // Interact reach
+            else if (ActionAnimKind == 3 && !HeldBall && !HeldMat) // Interact reach
             {
                 TargetRightArmPitch = FMath::Lerp(TargetRightArmPitch, 48.f, ActionAlpha);
                 TargetChestPitch += -10.f * ActionAlpha;
@@ -523,7 +574,8 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     CurrentRightArmPitch = FMath::FInterpTo(CurrentRightArmPitch, TargetRightArmPitch, DeltaSeconds, InterpSpeed);
     CurrentLeftElbow = FMath::FInterpTo(CurrentLeftElbow, TargetLeftElbow, DeltaSeconds, InterpSpeed);
     CurrentRightElbow = FMath::FInterpTo(CurrentRightElbow, TargetRightElbow, DeltaSeconds, InterpSpeed);
-    CurrentArmYaw = FMath::FInterpTo(CurrentArmYaw, TargetArmYaw, DeltaSeconds, InterpSpeed);
+    CurrentLeftArmYaw = FMath::FInterpTo(CurrentLeftArmYaw, TargetLeftArmYaw, DeltaSeconds, InterpSpeed);
+    CurrentRightArmYaw = FMath::FInterpTo(CurrentRightArmYaw, TargetRightArmYaw, DeltaSeconds, InterpSpeed);
     CurrentLeftLegPitch = FMath::FInterpTo(CurrentLeftLegPitch, TargetLeftLegPitch, DeltaSeconds, InterpSpeed);
     CurrentRightLegPitch = FMath::FInterpTo(CurrentRightLegPitch, TargetRightLegPitch, DeltaSeconds, InterpSpeed);
     CurrentLeftKnee = FMath::FInterpTo(CurrentLeftKnee, TargetLeftKnee, DeltaSeconds, InterpSpeed);
@@ -555,8 +607,8 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     if (ChestPivot) ChestPivot->SetRelativeRotation(FRotator(CurrentChestPitch, CurrentChestYaw, 0.f));
     if (HeadPivot) HeadPivot->SetRelativeRotation(FRotator(0.f, CurrentHeadYaw, 0.f));
     if (CloakPivot) CloakPivot->SetRelativeRotation(FRotator(CurrentCloakPitch, 0.f, 0.f));
-    if (LeftArm) LeftArm->SetRelativeRotation(FRotator(CurrentLeftArmPitch, CurrentArmYaw, 0.f));
-    if (RightArm) RightArm->SetRelativeRotation(FRotator(CurrentRightArmPitch, -CurrentArmYaw, 0.f));
+    if (LeftArm) LeftArm->SetRelativeRotation(FRotator(CurrentLeftArmPitch, CurrentLeftArmYaw, 0.f));
+    if (RightArm) RightArm->SetRelativeRotation(FRotator(CurrentRightArmPitch, CurrentRightArmYaw, 0.f));
     if (LeftForearm) LeftForearm->SetRelativeRotation(FRotator(CurrentLeftElbow, 0.f, 0.f));
     if (RightForearm) RightForearm->SetRelativeRotation(FRotator(CurrentRightElbow, 0.f, 0.f));
     if (LeftLeg) LeftLeg->SetRelativeRotation(FRotator(CurrentLeftLegPitch, 0.f, CurrentLegRoll));

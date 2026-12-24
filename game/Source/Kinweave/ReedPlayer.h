@@ -242,7 +242,8 @@ private:
     float CurrentRiderRoll = 0.f;
     float CurrentLeftArmPitch = 0.f;
     float CurrentRightArmPitch = 0.f;
-    float CurrentArmYaw = 0.f;
+    float CurrentLeftArmYaw = 0.f;
+    float CurrentRightArmYaw = 0.f;
     float CurrentLeftLegPitch = 0.f;
     float CurrentRightLegPitch = 0.f;
     float CurrentLegRoll = 0.f;
