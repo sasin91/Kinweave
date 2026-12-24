@@ -7,7 +7,7 @@ Design and implementation contract for Kinweave's Milestone 5 momentum-flight ve
 1. **Separate flight companion (`AReedWyrm`).** Pip and Moss remain ground companions in the clearing; a separate wyrm joins for skyflight.
 2. **Expanded northern cliff & fjord loop.** Open Reedwake's northern clearing bank (`Side 18`) into a walkable Launch Ramp, Launch Cliff Plateau and extended fjord valley rather than maintaining a disconnected test map.
 3. **Camera-steered Windriding mechanics.** Unified steering across separate windows (`local`, `host`, `join`, `offline`) with momentum dive/climb/bank, `Wingbeat`, `Gust Surge` and `Tailwind`.
-4. **Procedural vertical slice before visual polish.** Validate flight feel and headless verification first; run the locomotion, rigged-mesh, PBR and shader pass in [Milestone 6](roadmap.md#milestone-6--locomotion--visual-pass-planned).
+4. **Procedural vertical slice before visual polish.** Test flight with placeholder meshes. See [Milestone 6](roadmap.md#milestone-6--locomotion-feel--living-clearing-visuals-completed) for the movement and art passes.
 
 ## Why it fits Kinweave
 

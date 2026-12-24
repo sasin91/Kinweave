@@ -39,10 +39,18 @@ Refines day-to-day movement feel, UI ergonomics and atmospheric clarity ahead of
 3. **Living clearing visuals & shadow polish.** Shadowless thermal mist rings, ridge-lift ribbons, cloud puffs and water sheets (eliminates dark dashed rings on the meadow), rising/spinning thermals, swaying wind ribbons, fluttering Launch Cliff pennants, wrapping shallow-river current streaks and tuned Norse sun/skylight/fog atmosphere.
 4. **Headless verification.** Adds the `locomotion_m6` suite in `tools/verify-unreal.py` covering ground sprint speed, jump/landing and `ReturnToClearing()`.
 
-### Next art pass (planned)
+### Art & shader pass (completed — pending live visual review)
 
-- Replace procedural placeholder shapes on characters, wyrms and the clearing with rigged meshes, PBR materials and dedicated water/sky/wind shaders.
-- Validate secondary `SWindow` Vulkan rendering, two-player flight feel and physical gamepads on hardware.
+- **Hand-painted PBR texture set & bake commandlet.** 8 seamless `1024×1024` hand-painted textures generated via Nano Banana (`T_MeadowGrass`, `T_WetClay`, `T_WaterRipples`, `T_CliffStone`, `T_TreeBark`, `T_FoliageCanopy`, `T_WovenRush`, `T_WovenCloth`) plus `T_WyrmScales` synthesized from the cloth brushwork (image-generation HTTP 429 quota), baked with seamless Sobel `_N` normal maps via `UReedArtBakeCommandlet` into `game/Content/Textures/`.
+- **Three custom UE 5.9 shaders (`game/Content/Materials/`).** `M_ReedSurface` (opaque PBR using the `Color` parameter), `M_ReedWater` (dual-panned flowing water with caustics, Fresnel tint & low roughness), and `M_ReedMist` (translucent unlit glowing thermal/wind mist). Wired across clearing, river, fjord, cliffs, trees, mats, ball, forage, wyrms, players and companions via `ReedShapes::TexturedPart`.
+- **WoW: Forever lighting & atmosphere (`DefaultEngine.ini` + `ReedClearing.cpp`).** Lumen GI & Reflections, Virtual Shadow Maps, TSR, lower golden sun with Light Shaft Occlusion/Bloom (god rays), 4 shadow cascades + contact shadows, real-time SkyLight, Volumetric Fog, and an unbound post-process volume.
+- **WoW: Howling Fjord / Grizzly Hills Norse overhaul (`M_ReedSurface` vertex-color AO + high-fidelity procedural meshes).** Replaced placeholder spheres/broccoli trees/UFO clouds with:
+  - Fixed physically thin double-sided geometry & CW outward winding (`AddDoubleSidedQuadGrid` + `BuildLoftMesh`) eliminating black cloak/membrane self-shadowing, plus `VertexColor` baked AO gradients in `M_ReedSurface`.
+  - **Environment (`ReedClearing.cpp`):** Real `UVolumetricCloudComponent`, 6-tier drooping `NordicPine` spruce trees, faceted `SculptedRock` mossy granite crags & fjord sea-stacks, Viking timber archway with twin flickering iron braziers at the Launch Ramp foot, 4 glowing `RuneStone` monoliths, riverbank mooring posts, ~45 3D `GrassTuft` clusters and softened golden-hour sunlight/skylight balance.
+  - **Heroic Norse Ranger player (`ReedPlayer.cpp`):** Broad V-taper war-tunic skirt, hammered-iron & wolf-fur WoW pauldrons, fixed draped cloak with gold hem gradient, strapped Norse buckler shield on back, smaller sculpted head with fur-lined Viking hood/iron brow circlet & braided hair/beard, and 2-segment tapered arms/bracers/gauntlets/boots.
+  - **Grounded Pip & Moss (`ReedCreature.cpp`):** Earthy autumn timber-fox (*Sköll-kin*) and slate-moss fjord otter-hound (*Nøkk-kin*) palettes, dorsal-to-belly AO shading, 2-segment bent quadruped legs, Moss's wooden rune collar & amber charm, and seamless overlapping 6-segment bushy tails.
+  - **Armored Sora & Brine (`ReedWyrm.cpp`):** Muscular keeled dragon torso/neck/snout, dorsal spine crests, nasal horn, ivory fangs, swept Viking `CurvedHorn`s, fixed scalloped double-sided golden/frost `WingMembrane`s, and seamless overlapping 6-segment serpent tails.
+- **Still planned:** Optional skeletal-mesh replacement and live Vulkan/hardware playtest verification.
 
 ## Milestone 7 — The First Basket (implemented, awaiting playtest)
 

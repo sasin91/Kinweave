@@ -24,6 +24,18 @@ AReedWyrm::AReedWyrm()
     NeckPivot->SetupAttachment(BodyPivot);
     NeckPivot->SetRelativeLocation(FVector(44.0, 0.0, 28.0));
 
+    JawPivot = CreateDefaultSubobject<USceneComponent>(TEXT("JawPivot"));
+    JawPivot->SetupAttachment(NeckPivot);
+    JawPivot->SetRelativeLocation(FVector(52.0, 0.0, 44.0));
+
+    ForeLegsPivot = CreateDefaultSubobject<USceneComponent>(TEXT("ForeLegsPivot"));
+    ForeLegsPivot->SetupAttachment(BodyPivot);
+    ForeLegsPivot->SetRelativeLocation(FVector(24.0, 0.0, 14.0));
+
+    HindLegsPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HindLegsPivot"));
+    HindLegsPivot->SetupAttachment(BodyPivot);
+    HindLegsPivot->SetRelativeLocation(FVector(-40.0, 0.0, 14.0));
+
     LeftWing = CreateDefaultSubobject<USceneComponent>(TEXT("LeftWing"));
     LeftWing->SetupAttachment(BodyPivot);
     LeftWing->SetRelativeLocation(FVector(28.0, -24.0, 24.0));
@@ -188,97 +200,145 @@ void AReedWyrm::BuildVisuals()
     bBuilt = true;
 
     using ReedShapes::Part;
+    using ReedShapes::TexturedPart;
     const bool bWarm = Slot == 1;
-    const FLinearColor BodyColor = bWarm ? FLinearColor(0.84f, 0.56f, 0.16f) : FLinearColor(0.14f, 0.56f, 0.54f);
-    const FLinearColor AccentColor = bWarm ? FLinearColor(0.97f, 0.90f, 0.72f) : FLinearColor(0.76f, 0.94f, 0.88f);
-    const FLinearColor BellyColor = bWarm ? FLinearColor(0.95f, 0.80f, 0.46f) : FLinearColor(0.56f, 0.82f, 0.78f);
-    const FLinearColor HornColor = bWarm ? FLinearColor(0.32f, 0.20f, 0.10f) : FLinearColor(0.16f, 0.28f, 0.30f);
+    const FLinearColor BodyColor = bWarm ? FLinearColor(0.92f, 0.64f, 0.22f) : FLinearColor(0.18f, 0.68f, 0.64f);
+    const FLinearColor AccentColor = bWarm ? FLinearColor(1.0f, 0.94f, 0.78f) : FLinearColor(0.80f, 0.96f, 0.92f);
+    const FLinearColor BellyColor = bWarm ? FLinearColor(0.98f, 0.84f, 0.54f) : FLinearColor(0.62f, 0.88f, 0.84f);
+    const FLinearColor HornColor = bWarm ? FLinearColor(0.42f, 0.28f, 0.16f) : FLinearColor(0.24f, 0.38f, 0.40f);
     const FLinearColor EyeColor = bWarm ? FLinearColor(0.08f, 0.05f, 0.04f) : FLinearColor(0.05f, 0.10f, 0.12f);
 
-    // Tapered mountable torso (~1.2x fuller presence) + soft belly ridge.
-    Part(this, BodyPivot, TEXT("Sphere"), FVector(26.0, 0.0, 24.0), FVector(0.70, 0.56, 0.46), BodyColor, FRotator(-6.f, 0.f, 0.f));
-    Part(this, BodyPivot, TEXT("Sphere"), FVector(-8.0, 0.0, 22.0), FVector(0.80, 0.52, 0.42), BodyColor);
-    Part(this, BodyPivot, TEXT("Sphere"), FVector(-48.0, 0.0, 20.0), FVector(0.64, 0.42, 0.34), BodyColor, FRotator(4.f, 0.f, 0.f));
-    Part(this, BodyPivot, TEXT("Sphere"), FVector(-2.0, 0.0, 9.0), FVector(1.14, 0.36, 0.16), BellyColor);
+    const FLinearColor WingTint = bWarm ? FLinearColor(0.98f, 0.84f, 0.48f) : FLinearColor(0.68f, 0.90f, 0.88f);
+    const FLinearColor WingLeadCol = bWarm ? FLinearColor(0.62f, 0.44f, 0.24f) : FLinearColor(0.32f, 0.58f, 0.58f);
+    const FLinearColor WingTrailCol = bWarm ? FLinearColor(1.0f, 0.92f, 0.68f) : FLinearColor(0.84f, 0.98f, 0.96f);
 
-    // Perched fore/hind folded legs & claws touching ground at Z ~ 0.
-    for (double Side : { -1.0, 1.0 })
+    // Tapered muscular Norse drake torso + keeled chest + dorsal spine ridge (baked AO gradient).
     {
-        Part(this, BodyPivot, TEXT("Sphere"), FVector(24.0, Side * 24.0, 8.0), FVector(0.24, 0.16, 0.22), BodyColor);
-        Part(this, BodyPivot, TEXT("Sphere"), FVector(28.0, Side * 25.0, 2.0), FVector(0.22, 0.15, 0.08), HornColor);
-        Part(this, BodyPivot, TEXT("Sphere"), FVector(-40.0, Side * 21.0, 8.0), FVector(0.28, 0.16, 0.22), BodyColor);
-        Part(this, BodyPivot, TEXT("Sphere"), FVector(-36.0, Side * 22.0, 2.0), FVector(0.22, 0.15, 0.08), HornColor);
+        TArray<FVector> TorsoC = { {-64,0,18}, {-46,0,21}, {-24,0,23}, {-2,0,25}, {20,0,27}, {38,0,28}, {52,0,30} };
+        TArray<FVector2D> TorsoR = { {15,13}, {23,18}, {29,22}, {33,25}, {36,28}, {30,24}, {19,17} };
+        TArray<FLinearColor> TorsoCols = {
+            FLinearColor(0.64f, 0.60f, 0.58f),
+            FLinearColor(0.78f, 0.74f, 0.72f),
+            FLinearColor(0.90f, 0.88f, 0.86f),
+            FLinearColor(0.96f, 0.94f, 0.92f),
+            FLinearColor(1.00f, 0.98f, 0.95f),
+            FLinearColor(0.96f, 0.94f, 0.90f),
+            FLinearColor(0.86f, 0.82f, 0.78f)
+        };
+        ReedShapes::TaperedLoft(this, BodyPivot, FVector::ZeroVector, FRotator::ZeroRotator, TorsoC, TorsoR, BodyColor, EReedMaterialPreset::WyrmScales, 2.f, &TorsoCols, 12);
+        TexturedPart(this, BodyPivot, TEXT("Sphere"), FVector(-2.0, 0.0, 9.0), FVector(1.16, 0.36, 0.16), BellyColor, EReedMaterialPreset::SmoothSkin, 1.5f, FRotator::ZeroRotator, true, 0.42f);
+        for (int32 s = 0; s < 5; ++s)
+        {
+            TexturedPart(this, BodyPivot, TEXT("Cube"), FVector(-46.0 + s * 18.0, 0.0, 42.0 - FMath::Abs(s - 2) * 3.0),
+                FVector(0.14, 0.04, 0.11), AccentColor, EReedMaterialPreset::CliffStone, 1.f, FRotator(-24.f, 0.f, 0.f));
+        }
     }
 
-    // Warm woven-leather and reed saddle pad centered at (4, 0, 38) with cushion top ~ Z = +49 cm.
-    const FLinearColor SaddleReed = bWarm ? FLinearColor(0.68f, 0.44f, 0.20f) : FLinearColor(0.62f, 0.48f, 0.28f);
-    const FLinearColor SaddleLeather(0.36f, 0.19f, 0.08f);
-    const FLinearColor SaddleTrim(0.24f, 0.12f, 0.05f);
-    Part(this, BodyPivot, TEXT("Cube"), FVector(4.0, 0.0, 38.0), FVector(0.56, 0.62, 0.16), SaddleReed);
-    Part(this, BodyPivot, TEXT("Sphere"), FVector(4.0, 0.0, 44.0), FVector(0.46, 0.44, 0.10), SaddleLeather);
-    Part(this, BodyPivot, TEXT("Cube"), FVector(20.0, 0.0, 47.0), FVector(0.08, 0.28, 0.10), SaddleTrim);
-    Part(this, BodyPivot, TEXT("Cube"), FVector(-14.0, 0.0, 46.0), FVector(0.08, 0.30, 0.12), SaddleTrim);
+    // Articulated fore/hind talons (tuck back during flight, extend forward on landing flare).
     for (double Side : { -1.0, 1.0 })
     {
-        Part(this, BodyPivot, TEXT("Cube"), FVector(4.0, Side * 29.0, 28.0), FVector(0.06, 0.03, 0.28), SaddleTrim);
+        TexturedPart(this, ForeLegsPivot, TEXT("Cylinder"), FVector(0.0, Side * 24.0, -7.0), FVector(0.14, 0.14, 0.16), BodyColor, EReedMaterialPreset::WyrmScales, 1.f);
+        TexturedPart(this, ForeLegsPivot, TEXT("Sphere"), FVector(5.0, Side * 25.0, -12.0), FVector(0.24, 0.15, 0.09), HornColor, EReedMaterialPreset::CliffStone, 1.f);
+        TexturedPart(this, HindLegsPivot, TEXT("Cylinder"), FVector(0.0, Side * 21.0, -7.0), FVector(0.15, 0.15, 0.16), BodyColor, EReedMaterialPreset::WyrmScales, 1.f);
+        TexturedPart(this, HindLegsPivot, TEXT("Sphere"), FVector(5.0, Side * 22.0, -12.0), FVector(0.24, 0.15, 0.09), HornColor, EReedMaterialPreset::CliffStone, 1.f);
     }
 
-    // Arched neck, crest, horned head, snout, and eyes carried by NeckPivot at (36, 0, 24).
-    Part(this, NeckPivot, TEXT("Sphere"), FVector(10.0, 0.0, 8.0), FVector(0.38, 0.26, 0.26), BodyColor, FRotator(28.f, 0.f, 0.f));
-    Part(this, NeckPivot, TEXT("Sphere"), FVector(26.0, 0.0, 26.0), FVector(0.34, 0.22, 0.22), BodyColor, FRotator(42.f, 0.f, 0.f));
-    Part(this, NeckPivot, TEXT("Sphere"), FVector(38.0, 0.0, 44.0), FVector(0.30, 0.19, 0.20), BodyColor, FRotator(16.f, 0.f, 0.f));
-
-    // Neck crest ridge.
-    Part(this, NeckPivot, TEXT("Cube"), FVector(8.0, 0.0, 20.0), FVector(0.24, 0.04, 0.14), AccentColor, FRotator(34.f, 0.f, 0.f));
-    Part(this, NeckPivot, TEXT("Cube"), FVector(26.0, 0.0, 40.0), FVector(0.22, 0.04, 0.13), AccentColor, FRotator(42.f, 0.f, 0.f));
-
-    // Crested horned head with snout and eyes.
-    Part(this, NeckPivot, TEXT("Sphere"), FVector(52.0, 0.0, 52.0), FVector(0.32, 0.24, 0.22), BodyColor);
-    Part(this, NeckPivot, TEXT("Sphere"), FVector(72.0, 0.0, 49.0), FVector(0.34, 0.16, 0.14), BodyColor, FRotator(-6.f, 0.f, 0.f));
-    Part(this, NeckPivot, TEXT("Cube"), FVector(48.0, 0.0, 64.0), FVector(0.30, 0.04, 0.14), AccentColor, FRotator(-24.f, 0.f, 0.f));
+    // Warm woven-leather and iron Viking saddle pad centered at (4, 0, 38) with cushion top ~ Z = +49 cm.
+    const FLinearColor SaddleReed = bWarm ? FLinearColor(0.92f, 0.72f, 0.42f) : FLinearColor(0.84f, 0.74f, 0.50f);
+    const FLinearColor SaddleLeather(0.46f, 0.28f, 0.15f);
+    const FLinearColor SaddleTrim(0.32f, 0.19f, 0.10f);
+    TexturedPart(this, BodyPivot, TEXT("Cube"), FVector(4.0, 0.0, 38.0), FVector(0.56, 0.62, 0.16), SaddleReed, EReedMaterialPreset::WovenRush, 1.5f);
+    TexturedPart(this, BodyPivot, TEXT("Sphere"), FVector(4.0, 0.0, 44.0), FVector(0.46, 0.44, 0.10), SaddleLeather, EReedMaterialPreset::NorseTunic, 1.5f);
+    TexturedPart(this, BodyPivot, TEXT("Cube"), FVector(20.0, 0.0, 47.0), FVector(0.08, 0.28, 0.10), SaddleTrim, EReedMaterialPreset::ArmorMetal, 1.f);
+    TexturedPart(this, BodyPivot, TEXT("Cube"), FVector(-14.0, 0.0, 46.0), FVector(0.08, 0.30, 0.12), SaddleTrim, EReedMaterialPreset::ArmorMetal, 1.f);
     for (double Side : { -1.0, 1.0 })
     {
-        Part(this, NeckPivot, TEXT("Sphere"), FVector(60.0, Side * 10.5, 55.0), FVector(0.06, 0.05, 0.06), EyeColor);
-        Part(this, NeckPivot, TEXT("Cylinder"), FVector(38.0, Side * 10.0, 67.0), FVector(0.05, 0.05, 0.26), HornColor, FRotator(-52.f, Side * 18.f, 0.f));
+        TexturedPart(this, BodyPivot, TEXT("Cube"), FVector(4.0, Side * 29.0, 28.0), FVector(0.06, 0.03, 0.28), SaddleTrim, EReedMaterialPreset::ArmorMetal, 1.f);
     }
 
-    // Two articulated inner+outer wings (~420 cm total wingspan from -210 to +210 cm around torso center).
-    // Shoulder pivots sit at Y = +/-18 cm; elbow OuterPivot sits at local (12, +/-86, 4).
+    // Sculpted arched serpentine neck loft & dorsal neck crest plates.
+    {
+        TArray<FVector> NeckC = { {-4,0,-2}, {8,0,10}, {22,0,26}, {36,0,42}, {48,0,50} };
+        TArray<FVector2D> NeckR = { {20,17}, {17,15}, {15,13}, {13,12}, {13,11} };
+        ReedShapes::TaperedLoft(this, NeckPivot, FVector::ZeroVector, FRotator::ZeroRotator, NeckC, NeckR, BodyColor, EReedMaterialPreset::WyrmScales, 1.8f, nullptr, 12);
+        TexturedPart(this, NeckPivot, TEXT("Cube"), FVector(8.0, 0.0, 22.0), FVector(0.24, 0.04, 0.14), AccentColor, EReedMaterialPreset::CliffStone, 1.f, FRotator(34.f, 0.f, 0.f));
+        TexturedPart(this, NeckPivot, TEXT("Cube"), FVector(26.0, 0.0, 42.0), FVector(0.22, 0.04, 0.14), AccentColor, EReedMaterialPreset::CliffStone, 1.f, FRotator(42.f, 0.f, 0.f));
+    }
+
+    // Sculpted drake cranium/snout, lower jaw (JawPivot), ivory fangs, Viking CurvedHorns, chin barbels & glowing eyes.
+    {
+        TArray<FVector> HeadC = { {40,0,50}, {54,0,54}, {68,0,53}, {88,0,49} };
+        TArray<FVector2D> HeadR = { {15,12}, {17,13.5}, {11.5,9.5}, {5.5,4.8} };
+        ReedShapes::TaperedLoft(this, NeckPivot, FVector::ZeroVector, FRotator::ZeroRotator, HeadC, HeadR, BodyColor, EReedMaterialPreset::WyrmScales, 1.4f, nullptr, 12);
+        // Nasal ridge horn.
+        ReedShapes::CurvedHorn(this, NeckPivot, FVector(82.0, 0.0, 52.0), FRotator(28.f, 0.f, 0.f),
+            12.f, 2.2f, 8.f, 0.f, HornColor, EReedMaterialPreset::CliffStone);
+
+        TArray<FVector> JawC = { {0,0,0}, {16,0,-1}, {30,0,1} };
+        TArray<FVector2D> JawR = { {10,6}, {8,5}, {4.5,3} };
+        ReedShapes::TaperedLoft(this, JawPivot, FVector::ZeroVector, FRotator::ZeroRotator, JawC, JawR, BellyColor, EReedMaterialPreset::SmoothSkin, 1.f, nullptr, 10);
+
+        TexturedPart(this, NeckPivot, TEXT("Cube"), FVector(46.0, 0.0, 64.0), FVector(0.28, 0.04, 0.14), AccentColor, EReedMaterialPreset::CliffStone, 1.f, FRotator(-24.f, 0.f, 0.f));
+    }
+    const FLinearColor EyeGlow = bWarm ? FLinearColor(1.0f, 0.86f, 0.30f) : FLinearColor(0.45f, 0.96f, 0.92f);
+    for (double Side : { -1.0, 1.0 })
+    {
+        TexturedPart(this, NeckPivot, TEXT("Sphere"), FVector(62.0, Side * 11.5, 56.0), FVector(0.065, 0.055, 0.065), EyeGlow, EReedMaterialPreset::CarvedRune, 1.f, FRotator::ZeroRotator, false);
+        // Ivory fang tips.
+        Part(this, NeckPivot, TEXT("Cone"), FVector(78.0, Side * 4.5, 45.5), FVector(0.03, 0.03, 0.07), AccentColor, FRotator(180.f, 0.f, 0.f));
+        // Swept Viking dragon horns.
+        ReedShapes::CurvedHorn(this, NeckPivot, FVector(45.0, Side * 9.5, 61.0), FRotator(14.f, static_cast<float>(Side * 8.f), 0.f),
+            48.f, 5.5f, 24.f, static_cast<float>(Side * 20.f), HornColor, EReedMaterialPreset::CliffStone);
+        // Flowing Norse chin barbels.
+        ReedShapes::CurvedHorn(this, JawPivot, FVector(16.0, Side * 6.5, -2.0), FRotator(-18.f, static_cast<float>(Side * 12.f), 0.f),
+            22.f, 1.9f, -9.f, static_cast<float>(Side * 8.f), AccentColor, EReedMaterialPreset::WyrmScales);
+    }
+
+    // Two articulated inner+outer wings with physically thick scalloped WyrmWing membranes.
     auto BuildWing = [&](USceneComponent* InnerPivot, USceneComponent* OuterPivot, double Side)
     {
-        // Inner arm spar, elbow joint, and inner broad sail membrane.
-        Part(this, InnerPivot, TEXT("Cube"), FVector(6.0, Side * 44.0, 2.0), FVector(0.14, 0.90, 0.07), BodyColor, FRotator(0.f, static_cast<float>(Side * 8.f), 0.f));
-        Part(this, InnerPivot, TEXT("Sphere"), FVector(12.0, Side * 86.0, 4.0), FVector(0.15, 0.15, 0.11), BodyColor);
-        Part(this, InnerPivot, TEXT("Cube"), FVector(-24.0, Side * 52.0, 0.0), FVector(0.66, 0.96, 0.025), AccentColor, FRotator(0.f, static_cast<float>(Side * 10.f), 0.f));
+        TexturedPart(this, InnerPivot, TEXT("Cube"), FVector(6.0, Side * 44.0, 2.0), FVector(0.14, 0.90, 0.07), BodyColor, EReedMaterialPreset::WyrmScales, 2.f, FRotator(0.f, static_cast<float>(Side * 8.f), 0.f));
+        TexturedPart(this, InnerPivot, TEXT("Sphere"), FVector(12.0, Side * 86.0, 4.0), FVector(0.15, 0.15, 0.11), BodyColor, EReedMaterialPreset::WyrmScales, 1.f);
+        TArray<FVector> InnerLead = { {4,0,2}, {8,Side*28,3}, {10,Side*58,4}, {12,Side*86,4} };
+        TArray<FVector> InnerTrail = { {-52,Side*4,-2}, {-56,Side*32,-2}, {-62,Side*62,-1}, {-64,Side*88,-1} };
+        ReedShapes::WingMembrane(this, InnerPivot, InnerLead, InnerTrail, 14.f, WingTint, EReedMaterialPreset::WyrmWing, WingLeadCol, WingTrailCol);
 
-        // Outer wing finger spar, secondary struts, and outer tapered blade membrane.
-        Part(this, OuterPivot, TEXT("Cube"), FVector(-16.0, Side * 52.0, -2.0), FVector(0.10, 1.08, 0.05), BodyColor, FRotator(0.f, static_cast<float>(Side * 18.f), 0.f));
-        Part(this, OuterPivot, TEXT("Cube"), FVector(-34.0, Side * 6.0, -3.0), FVector(0.05, 0.62, 0.04), HornColor, FRotator(0.f, static_cast<float>(Side * 58.f), 0.f));
-        Part(this, OuterPivot, TEXT("Cube"), FVector(-40.0, Side * 40.0, -3.0), FVector(0.04, 0.56, 0.035), HornColor, FRotator(0.f, static_cast<float>(Side * 66.f), 0.f));
-        Part(this, OuterPivot, TEXT("Cube"), FVector(-42.0, Side * 50.0, -4.0), FVector(0.48, 0.96, 0.02), AccentColor, FRotator(0.f, static_cast<float>(Side * 20.f), 0.f));
+        TexturedPart(this, OuterPivot, TEXT("Cube"), FVector(-14.0, Side * 52.0, -2.0), FVector(0.10, 1.08, 0.05), BodyColor, EReedMaterialPreset::WyrmScales, 2.f, FRotator(0.f, static_cast<float>(Side * 18.f), 0.f));
+        TexturedPart(this, OuterPivot, TEXT("Cube"), FVector(-34.0, Side * 6.0, -3.0), FVector(0.05, 0.62, 0.04), HornColor, EReedMaterialPreset::CliffStone, 1.f, FRotator(0.f, static_cast<float>(Side * 58.f), 0.f));
+        TexturedPart(this, OuterPivot, TEXT("Cube"), FVector(-40.0, Side * 40.0, -3.0), FVector(0.04, 0.56, 0.035), HornColor, EReedMaterialPreset::CliffStone, 1.f, FRotator(0.f, static_cast<float>(Side * 66.f), 0.f));
+        TArray<FVector> OuterLead = { {0,0,0}, {-10,Side*34,-1}, {-22,Side*68,-2}, {-32,Side*102,-3} };
+        TArray<FVector> OuterTrail = { {-76,Side*4,-3}, {-74,Side*36,-3}, {-68,Side*68,-3}, {-46,Side*102,-3} };
+        ReedShapes::WingMembrane(this, OuterPivot, OuterLead, OuterTrail, 16.f, WingTint, EReedMaterialPreset::WyrmWing, WingLeadCol, WingTrailCol);
     };
     BuildWing(LeftWing, LeftOuterWing, -1.0);
     BuildWing(RightWing, RightOuterWing, 1.0);
 
-    // 5-segment articulated tail extending along -X.
+    // Seamless overlapping 6-segment serpent tail ending in twin diamond Norse rudder fins.
     TailSegments.Empty();
-    const double SegLengths[] = { 30.0, 28.0, 25.0, 22.0, 20.0 };
-    const double SegScales[] = { 0.24, 0.19, 0.15, 0.11, 0.08 };
+    const double SegLengths[] = { 28.0, 26.0, 24.0, 21.0, 19.0, 16.0 };
+    const double SegRadii[]   = { 15.0, 12.5, 10.0, 8.0,  6.0,  4.0 };
     USceneComponent* Parent = BodyPivot;
-    for (int32 Index = 0; Index < 5; ++Index)
+    for (int32 Index = 0; Index < 6; ++Index)
     {
         USceneComponent* SegPivot = NewObject<USceneComponent>(this);
         SegPivot->SetupAttachment(Parent);
-        SegPivot->SetRelativeLocation(Index == 0 ? FVector(-58.0, 0.0, 14.0) : FVector(-SegLengths[Index - 1], 0.0, 0.0));
+        SegPivot->SetRelativeLocation(Index == 0 ? FVector(-58.0, 0.0, 16.0) : FVector(-SegLengths[Index - 1] + 3.0, 0.0, 0.0));
         SegPivot->RegisterComponent();
-        const double HalfLen = SegLengths[Index] * 0.5;
-        const double S = SegScales[Index];
-        Part(this, SegPivot, TEXT("Sphere"), FVector(-HalfLen, 0.0, 0.0), FVector(SegLengths[Index] / 82.0, S, S), BodyColor);
-        Part(this, SegPivot, TEXT("Cube"), FVector(-HalfLen, 0.0, S * 50.0 + 2.0), FVector(SegLengths[Index] / 120.0, 0.03, 0.07), AccentColor);
-        if (Index == 4)
+        const float L = static_cast<float>(SegLengths[Index]);
+        const float R = static_cast<float>(SegRadii[Index]);
+        const float NextR = (Index < 5) ? static_cast<float>(SegRadii[Index + 1]) : 2.0f;
+        TArray<FVector> TC = { {5,0,0}, {-L * 0.5f,0,0}, {-L - 1.f,0,0} };
+        TArray<FVector2D> TR = { {R * 0.96f, R * 0.88f}, {(R + NextR) * 0.52f, (R + NextR) * 0.48f}, {NextR, NextR * 0.9f} };
+        ReedShapes::TaperedLoft(this, SegPivot, FVector::ZeroVector, FRotator::ZeroRotator, TC, TR, BodyColor, EReedMaterialPreset::WyrmScales, 1.2f, nullptr, 10);
+        TexturedPart(this, SegPivot, TEXT("Cube"), FVector(-L * 0.5, 0.0, R + 2.0), FVector(L / 120.0, 0.03, 0.07), AccentColor, EReedMaterialPreset::CliffStone, 1.f);
+        if (Index == 5)
         {
-            // Broad sky-fin tip on the tail.
-            Part(this, SegPivot, TEXT("Cube"), FVector(-SegLengths[Index] - 8.0, 0.0, 0.0), FVector(0.32, 0.28, 0.03), AccentColor);
+            TArray<FVector> FinLeadL = { {0,0,0}, {-14,-18,0}, {-28,0,0} };
+            TArray<FVector> FinTrailL = { {-6,0,0}, {-18,-4,0}, {-28,0,0} };
+            ReedShapes::WingMembrane(this, SegPivot, FinLeadL, FinTrailL, 4.f, WingTint, EReedMaterialPreset::WyrmWing, WingLeadCol, WingTrailCol);
+            TArray<FVector> FinLeadR = { {0,0,0}, {-14,18,0}, {-28,0,0} };
+            TArray<FVector> FinTrailR = { {-6,0,0}, {-18,4,0}, {-28,0,0} };
+            ReedShapes::WingMembrane(this, SegPivot, FinLeadR, FinTrailR, 4.f, WingTint, EReedMaterialPreset::WyrmWing, WingLeadCol, WingTrailCol);
         }
         TailSegments.Add(SegPivot);
         Parent = SegPivot;
@@ -307,6 +367,9 @@ void AReedWyrm::Tick(float DeltaSeconds)
     float Bank = 0.f;
     float TargetNeckYaw = 0.f;
     float TargetNeckPitch = 0.f;
+    float TargetLegTuck = 0.f;
+    float TargetJawPitch = 0.f;
+    float BodyHeaveZ = 0.f;
     float TailFreq = 1.6f;
     float TailAmp = 4.5f;
 
@@ -314,6 +377,7 @@ void AReedWyrm::Tick(float DeltaSeconds)
     {
         Bank = Rider->BankAngle;
         TargetBodyPitch = Rider->FlightPitch;
+        TargetLegTuck = 58.f;
         // Turn head/neck slightly into turns (Bank < 0 corresponds to rightward yaw turn).
         TargetNeckYaw = FMath::Clamp(-Bank * 0.45f, -18.f, 18.f);
         TargetNeckPitch = FMath::Clamp(Rider->FlightPitch * 0.25f, -12.f, 12.f);
@@ -330,7 +394,7 @@ void AReedWyrm::Tick(float DeltaSeconds)
 
         if (Rider->WingbeatVisualTimer > 0.f)
         {
-            // Crisp full-stroke downward power flap with natural outer-tip phase lag.
+            // Crisp full-stroke downward power flap with outer-tip lag, heave recoil & surge roar.
             const float Progress = 1.f - FMath::Clamp(Rider->WingbeatVisualTimer / 0.45f, 0.f, 1.f);
             const float LagProgress = FMath::Clamp(Progress - 0.14f, 0.f, 1.f);
             TargetDihedral = 34.f * FMath::Cos(Progress * PI * 1.65f) - 6.f;
@@ -339,31 +403,36 @@ void AReedWyrm::Tick(float DeltaSeconds)
             TargetOuterDihedral = 24.f * FMath::Cos(LagProgress * PI * 1.65f) - 4.f;
             TargetOuterSweep = 8.f + 14.f * FMath::Sin(LagProgress * PI);
             TargetOuterPitch = 6.f * FMath::Cos(LagProgress * PI * 1.65f);
+            BodyHeaveZ = FMath::Sin(Progress * PI) * 14.f;
+            TargetJawPitch = (Rider->DashQuirkTimer > 0.f) ? -18.f : -8.f * FMath::Sin(Progress * PI);
             TailFreq = 6.0f;
             TailAmp = 7.5f;
         }
         else if (Rider->bTailwind)
         {
-            // Swept-back falcon tuck.
+            // Swept-back falcon tuck with high-speed aero wingtip flutter.
+            const float Flutter = FMath::Sin(AnimTime * 22.f) * 2.5f;
             TargetSweep = 48.f;
             TargetDihedral = -8.f;
             TargetPitch = -10.f;
             TargetOuterSweep = 26.f;
-            TargetOuterDihedral = -12.f;
+            TargetOuterDihedral = -12.f + Flutter;
             TargetOuterPitch = -6.f;
             TargetNeckPitch -= 8.f;
+            TargetJawPitch = (Rider->DashQuirkTimer > 0.f) ? -18.f : 0.f;
             TailFreq = 5.5f;
             TailAmp = 3.0f;
         }
         else if (bNearGround)
         {
-            // Landing flare: wings angled forward and upward.
+            // Landing flare: wings angled forward/up as airbrakes, talons extended down!
             TargetSweep = -12.f;
             TargetDihedral = 32.f;
             TargetPitch = 22.f;
             TargetOuterSweep = -6.f;
             TargetOuterDihedral = 14.f;
             TargetOuterPitch = 8.f;
+            TargetLegTuck = -28.f;
             TailFreq = 2.8f;
             TailAmp = 5.0f;
         }
@@ -382,10 +451,13 @@ void AReedWyrm::Tick(float DeltaSeconds)
     }
     else
     {
-        // Perched: softly folded wings, calm breathing tail and head sway.
-        TargetDihedral = 26.f + FMath::Sin(AnimTime * 1.4f) * 2.0f;
+        // Perched: deep chest breathing, softly folded wings, calm serpentine scan & idle jaw breathe.
+        const float Breath = FMath::Sin(AnimTime * 1.4f);
+        BodyHeaveZ = Breath * 1.8f;
+        TargetDihedral = 26.f + Breath * 2.2f;
         TargetOuterDihedral = 16.f + FMath::Sin(AnimTime * 1.4f - 0.5f) * 1.5f;
-        TargetNeckYaw = FMath::Sin(AnimTime * 0.7f) * 5.0f;
+        TargetNeckYaw = FMath::Sin(AnimTime * 0.65f) * 7.5f;
+        TargetJawPitch = -FMath::Max(0.f, Breath) * 4.5f;
     }
 
     const float InterpSpeed = (Rider && Rider->WingbeatVisualTimer > 0.f) ? 16.f : 6.f;
@@ -399,6 +471,8 @@ void AReedWyrm::Tick(float DeltaSeconds)
     CurrentBodyRoll = FMath::FInterpTo(CurrentBodyRoll, Bank * 0.55f, DeltaSeconds, 7.f);
     CurrentNeckYaw = FMath::FInterpTo(CurrentNeckYaw, TargetNeckYaw, DeltaSeconds, 6.f);
     CurrentNeckPitch = FMath::FInterpTo(CurrentNeckPitch, TargetNeckPitch, DeltaSeconds, 6.f);
+    CurrentLegTuckPitch = FMath::FInterpTo(CurrentLegTuckPitch, TargetLegTuck, DeltaSeconds, 8.f);
+    CurrentJawPitch = FMath::FInterpTo(CurrentJawPitch, TargetJawPitch, DeltaSeconds, 10.f);
 
     FVector QuirkOffset = FVector::ZeroVector;
     FQuat QuirkQuat = FQuat::Identity;
@@ -410,12 +484,24 @@ void AReedWyrm::Tick(float DeltaSeconds)
     if (BodyPivot)
     {
         const FQuat BaseRot = FRotator(CurrentBodyPitch, 0.f, CurrentBodyRoll).Quaternion();
-        BodyPivot->SetRelativeLocation(QuirkOffset);
+        BodyPivot->SetRelativeLocation(QuirkOffset + FVector(0.0, 0.0, BodyHeaveZ));
         BodyPivot->SetRelativeRotation(QuirkQuat * BaseRot);
     }
     if (NeckPivot)
     {
         NeckPivot->SetRelativeRotation(FRotator(CurrentNeckPitch, CurrentNeckYaw, 0.f));
+    }
+    if (JawPivot)
+    {
+        JawPivot->SetRelativeRotation(FRotator(CurrentJawPitch, 0.f, 0.f));
+    }
+    if (ForeLegsPivot)
+    {
+        ForeLegsPivot->SetRelativeRotation(FRotator(CurrentLegTuckPitch, 0.f, 0.f));
+    }
+    if (HindLegsPivot)
+    {
+        HindLegsPivot->SetRelativeRotation(FRotator(CurrentLegTuckPitch, 0.f, 0.f));
     }
     // UE FRotator: +Yaw sweeps +Y (right wing) toward -X (back); -Roll raises +Y (right wing) toward +Z (up).
     if (LeftWing)

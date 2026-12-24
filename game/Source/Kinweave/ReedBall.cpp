@@ -2,9 +2,12 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 #include "ReedBasket.h"
 #include "ReedPlayer.h"
@@ -46,6 +49,29 @@ void AReedBall::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 void AReedBall::BeginPlay()
 {
     Super::BeginPlay();
+    if (GetNetMode() != NM_DedicatedServer && FApp::CanEverRender())
+    {
+        if (UMaterialInterface* SurfMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ReedSurface.M_ReedSurface")))
+        {
+            UTexture2D* RushTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Textures/T_WovenRush.T_WovenRush"));
+            UTexture2D* RushNorm = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Textures/T_WovenRush_N.T_WovenRush_N"));
+            if (RushTex && RushNorm)
+            {
+                if (UMaterialInstanceDynamic* MID = Sphere->CreateDynamicMaterialInstance(0, SurfMat))
+                {
+                    MID->SetTextureParameterValue(TEXT("BaseColorTex"), RushTex);
+                    MID->SetTextureParameterValue(TEXT("NormalTex"), RushNorm);
+                    MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.56f, 0.16f));
+                    MID->SetScalarParameterValue(TEXT("UVScale"), 2.0f);
+                    MID->SetScalarParameterValue(TEXT("NormalStrength"), 0.88f);
+                    MID->SetScalarParameterValue(TEXT("Roughness"), 0.72f);
+                    MID->SetScalarParameterValue(TEXT("Specular"), 0.40f);
+                    SetActorTickEnabled(HasAuthority());
+                    return;
+                }
+            }
+        }
+    }
     Sphere->SetColorParameterValueOnMaterials(TEXT("Color"), FLinearColor(1.f, 0.34f, 0.025f));
     SetActorTickEnabled(HasAuthority());
 }

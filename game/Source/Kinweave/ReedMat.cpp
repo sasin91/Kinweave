@@ -20,36 +20,39 @@ void AReedMat::BeginPlay()
         return;
     }
 
-    using ReedShapes::Part;
+    using ReedShapes::TexturedPart;
 
     // Warm golden-flax braided base slab (~190 x 130 x 5 cm).
-    Part(this, RootComponent, TEXT("Cube"), FVector(0.0, 0.0, 3.0),
-        FVector(1.90, 1.30, 0.05), FLinearColor(.68f, .55f, .24f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0.0, 0.0, 3.0),
+        FVector(1.90, 1.30, 0.05), FLinearColor(1.0f, 0.92f, 0.72f),
+        EReedMaterialPreset::WovenRush, 2.f);
 
     // Alternating amber and olive woven reed cross-bands along X.
     for (int32 Band = -4; Band <= 4; ++Band)
     {
         const bool bAmber = (Band % 2) == 0;
-        Part(this, RootComponent, TEXT("Cube"), FVector(Band * 20.0, 0.0, 3.0),
+        TexturedPart(this, RootComponent, TEXT("Cube"), FVector(Band * 20.0, 0.0, 3.0),
             FVector(0.11, 1.24, 0.056),
-            bAmber ? FLinearColor(.52f, .37f, .14f) : FLinearColor(.40f, .44f, .17f));
+            bAmber ? FLinearColor(.84f, .64f, .34f) : FLinearColor(.68f, .74f, .38f),
+            EReedMaterialPreset::WovenRush, 1.5f);
     }
 
     // Subtle longitudinal weave ribs along Y.
     const double RibY[] = { -42.0, -14.0, 14.0, 42.0 };
     for (int32 Idx = 0; Idx < 4; ++Idx)
     {
-        Part(this, RootComponent, TEXT("Cube"), FVector(0.0, RibY[Idx], 3.0),
+        TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0.0, RibY[Idx], 3.0),
             FVector(1.86, 0.07, 0.053),
-            (Idx % 2) == 0 ? FLinearColor(.60f, .46f, .18f) : FLinearColor(.45f, .41f, .16f));
+            (Idx % 2) == 0 ? FLinearColor(.92f, .76f, .44f) : FLinearColor(.74f, .68f, .36f),
+            EReedMaterialPreset::WovenRush, 1.5f);
     }
 
     // Thin dark bark trim along the two long edges and end bindings.
-    const FLinearColor Bark(.24f, .14f, .07f);
-    Part(this, RootComponent, TEXT("Cube"), FVector(0.0, -64.0, 3.2), FVector(1.94, 0.06, 0.065), Bark);
-    Part(this, RootComponent, TEXT("Cube"), FVector(0.0, 64.0, 3.2), FVector(1.94, 0.06, 0.065), Bark);
-    Part(this, RootComponent, TEXT("Cube"), FVector(-94.0, 0.0, 3.2), FVector(0.05, 1.34, 0.06), Bark);
-    Part(this, RootComponent, TEXT("Cube"), FVector(94.0, 0.0, 3.2), FVector(0.05, 1.34, 0.06), Bark);
+    const FLinearColor Bark(.68f, .50f, .36f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0.0, -64.0, 3.2), FVector(1.94, 0.06, 0.065), Bark, EReedMaterialPreset::TreeBark, 1.f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0.0, 64.0, 3.2), FVector(1.94, 0.06, 0.065), Bark, EReedMaterialPreset::TreeBark, 1.f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(-94.0, 0.0, 3.2), FVector(0.05, 1.34, 0.06), Bark, EReedMaterialPreset::TreeBark, 1.f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(94.0, 0.0, 3.2), FVector(0.05, 1.34, 0.06), Bark, EReedMaterialPreset::TreeBark, 1.f);
 }
 
 APawn* AReedMat::GetHolder() const

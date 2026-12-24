@@ -76,6 +76,15 @@ private:
     TObjectPtr<USceneComponent> NeckPivot;
 
     UPROPERTY()
+    TObjectPtr<USceneComponent> JawPivot;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> ForeLegsPivot;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> HindLegsPivot;
+
+    UPROPERTY()
     TObjectPtr<USceneComponent> LeftWing;
 
     UPROPERTY()
@@ -102,4 +111,6 @@ private:
     float CurrentBodyRoll = 0.f;
     float CurrentNeckYaw = 0.f;
     float CurrentNeckPitch = 0.f;
+    float CurrentLegTuckPitch = 0.f;
+    float CurrentJawPitch = 0.f;
 };

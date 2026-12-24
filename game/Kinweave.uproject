@@ -3,5 +3,8 @@
     "EngineAssociation": "5.9",
     "Modules": [
         { "Name": "Kinweave", "Type": "Runtime", "LoadingPhase": "Default" }
+    ],
+    "Plugins": [
+        { "Name": "ProceduralMeshComponent", "Enabled": true }
     ]
 }

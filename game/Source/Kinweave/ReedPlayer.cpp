@@ -2,8 +2,10 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -58,21 +60,49 @@ AReedPlayer::AReedPlayer()
     RiderBody = CreateDefaultSubobject<USceneComponent>(TEXT("RiderBody"));
     RiderBody->SetupAttachment(GetRootComponent());
 
+    ChestPivot = CreateDefaultSubobject<USceneComponent>(TEXT("ChestPivot"));
+    ChestPivot->SetupAttachment(RiderBody);
+    ChestPivot->SetRelativeLocation(FVector(0.0, 0.0, 6.0));
+
+    HeadPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeadPivot"));
+    HeadPivot->SetupAttachment(ChestPivot);
+    HeadPivot->SetRelativeLocation(FVector(0.0, 0.0, 35.0));
+
+    CloakPivot = CreateDefaultSubobject<USceneComponent>(TEXT("CloakPivot"));
+    CloakPivot->SetupAttachment(ChestPivot);
+    CloakPivot->SetRelativeLocation(FVector(-16.0, 0.0, 32.0));
+
     LeftArm = CreateDefaultSubobject<USceneComponent>(TEXT("LeftArm"));
-    LeftArm->SetupAttachment(RiderBody);
-    LeftArm->SetRelativeLocation(FVector(4.0, -30.0, 26.0));
+    LeftArm->SetupAttachment(ChestPivot);
+    LeftArm->SetRelativeLocation(FVector(2.0, -28.0, 24.0));
+
+    LeftForearm = CreateDefaultSubobject<USceneComponent>(TEXT("LeftForearm"));
+    LeftForearm->SetupAttachment(LeftArm);
+    LeftForearm->SetRelativeLocation(FVector(0.0, 0.0, -24.0));
 
     RightArm = CreateDefaultSubobject<USceneComponent>(TEXT("RightArm"));
-    RightArm->SetupAttachment(RiderBody);
-    RightArm->SetRelativeLocation(FVector(4.0, 30.0, 26.0));
+    RightArm->SetupAttachment(ChestPivot);
+    RightArm->SetRelativeLocation(FVector(2.0, 28.0, 24.0));
+
+    RightForearm = CreateDefaultSubobject<USceneComponent>(TEXT("RightForearm"));
+    RightForearm->SetupAttachment(RightArm);
+    RightForearm->SetRelativeLocation(FVector(0.0, 0.0, -24.0));
 
     LeftLeg = CreateDefaultSubobject<USceneComponent>(TEXT("LeftLeg"));
     LeftLeg->SetupAttachment(RiderBody);
-    LeftLeg->SetRelativeLocation(FVector(0.0, -14.0, -24.0));
+    LeftLeg->SetRelativeLocation(FVector(0.0, -13.0, -22.0));
+
+    LeftShin = CreateDefaultSubobject<USceneComponent>(TEXT("LeftShin"));
+    LeftShin->SetupAttachment(LeftLeg);
+    LeftShin->SetRelativeLocation(FVector(0.0, 0.0, -30.0));
 
     RightLeg = CreateDefaultSubobject<USceneComponent>(TEXT("RightLeg"));
     RightLeg->SetupAttachment(RiderBody);
-    RightLeg->SetRelativeLocation(FVector(0.0, 14.0, -24.0));
+    RightLeg->SetRelativeLocation(FVector(0.0, 13.0, -22.0));
+
+    RightShin = CreateDefaultSubobject<USceneComponent>(TEXT("RightShin"));
+    RightShin->SetupAttachment(RightLeg);
+    RightShin->SetRelativeLocation(FVector(0.0, 0.0, -30.0));
 }
 
 void AReedPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -100,10 +130,14 @@ void AReedPlayer::AssignSlot(int32 InSlot)
 
 void AReedPlayer::OnRep_Slot()
 {
+    const FLinearColor Color = Slot == 1 ? FLinearColor(.86f, .20f, .07f) : FLinearColor(.06f, .48f, .44f);
     if (Tunic)
     {
-        const FLinearColor Color = Slot == 1 ? FLinearColor(.85f,.17f,.045f) : FLinearColor(.02f,.38f,.34f);
         Tunic->SetColorParameterValueOnMaterials(TEXT("Color"), Color);
+    }
+    if (CloakMesh)
+    {
+        CloakMesh->SetColorParameterValueOnMaterials(TEXT("Color"), Color * 0.78f);
     }
     if (ClientOverlay.IsValid() && (Slot == 1 || Slot == 2))
     {
@@ -325,32 +359,60 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         return;
     }
 
+    ActionAnimTimer = FMath::Max(0.f, ActionAnimTimer - DeltaSeconds);
+    const float ActionAlpha = ActionAnimTimer > 0.f ? FMath::Sin((ActionAnimTimer / 0.34f) * PI) : 0.f;
+    const float TimeSec = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;
+
     float TargetRiderPitch = 0.f;
     float TargetRiderRoll = 0.f;
+    float TargetChestYaw = 0.f;
+    float TargetChestPitch = 0.f;
+    float TargetHeadYaw = 0.f;
+    float TargetCloakPitch = -8.f;
     float TargetLeftArmPitch = 0.f;
     float TargetRightArmPitch = 0.f;
+    float TargetLeftElbow = 14.f;
+    float TargetRightElbow = 14.f;
     float TargetArmYaw = 0.f;
     float TargetLeftLegPitch = 0.f;
     float TargetRightLegPitch = 0.f;
+    float TargetLeftKnee = 0.f;
+    float TargetRightKnee = 0.f;
     float TargetLegRoll = 0.f;
+    float BobZ = 0.f;
     FVector QuirkOffset = FVector::ZeroVector;
     FQuat QuirkQuat = FQuat::Identity;
+
+    // Subtle look tracking for the head relative to actor yaw.
+    if (const AController* C = GetController())
+    {
+        const float YawDiff = FRotator::NormalizeAxis(C->GetControlRotation().Yaw - GetActorRotation().Yaw);
+        TargetHeadYaw = FMath::Clamp(YawDiff * 0.45f, -30.f, 30.f);
+    }
 
     if (MountedWyrm)
     {
         MountBlendAlpha = FMath::Clamp(MountBlendAlpha + DeltaSeconds / 0.22f, 0.f, 1.f);
         const bool bGlidingFast = bTailwind && FlightSpeed >= 1350.f;
+        const float SpeedFrac = FMath::Clamp(FlightSpeed / 2200.f, 0.f, 1.f);
         // UE pitch sign: negative pitch leans torso (+Z) forward toward +X.
         TargetRiderPitch = (bGlidingFast ? -28.f : -16.f) + FlightPitch * 0.55f;
         TargetRiderRoll = BankAngle * 0.55f;
-        // Reach forward gripping the wyrm neck and tuck bent legs cleanly beside the saddle.
-        TargetLeftArmPitch = 58.f;
-        TargetRightArmPitch = 58.f;
+        TargetChestPitch = FMath::Sin(TimeSec * 2.2f) * 1.6f;
+        TargetCloakPitch = -FMath::Lerp(20.f, 68.f, SpeedFrac) + FMath::Sin(TimeSec * (4.f + 14.f * SpeedFrac)) * (3.f + 6.f * SpeedFrac);
+        // Reach forward gripping the wyrm neck reins and bend knees cleanly around the saddle flanks.
+        TargetLeftArmPitch = 56.f;
+        TargetRightArmPitch = 56.f;
+        TargetLeftElbow = 32.f;
+        TargetRightElbow = 32.f;
         TargetArmYaw = 12.f;
-        TargetLeftLegPitch = 56.f;
-        TargetRightLegPitch = 56.f;
+        TargetLeftLegPitch = 58.f;
+        TargetRightLegPitch = 58.f;
+        TargetLeftKnee = -62.f;
+        TargetRightKnee = -62.f;
         // UE roll sign: +Roll splays left leg (-Y) outward; -Roll splays right leg (+Y) outward.
         TargetLegRoll = 34.f;
+        bHasPrevGroundYaw = false;
 
         if (DashQuirkTimer > 0.f)
         {
@@ -361,47 +423,111 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     else
     {
         MountBlendAlpha = 1.f;
+        const float CurYaw = GetActorRotation().Yaw;
+        float YawRate = 0.f;
+        if (bHasPrevGroundYaw && DeltaSeconds > KINDA_SMALL_NUMBER)
+        {
+            YawRate = FMath::Clamp(FRotator::NormalizeAxis(CurYaw - PrevGroundYaw) / DeltaSeconds, -260.f, 260.f);
+        }
+        PrevGroundYaw = CurYaw;
+        bHasPrevGroundYaw = true;
+
         const float GroundSpeed = GetVelocity().Size2D();
         const bool bFalling = GetCharacterMovement() && GetCharacterMovement()->IsFalling();
         if (bFalling)
         {
-            TargetLeftLegPitch = 18.f;
+            TargetLeftLegPitch = 20.f;
             TargetRightLegPitch = -14.f;
-            TargetLeftArmPitch = -22.f;
-            TargetRightArmPitch = -22.f;
+            TargetLeftKnee = -36.f;
+            TargetRightKnee = -18.f;
+            TargetLeftArmPitch = -24.f;
+            TargetRightArmPitch = -24.f;
+            TargetLeftElbow = 28.f;
+            TargetRightElbow = 28.f;
+            TargetCloakPitch = -48.f + FMath::Sin(TimeSec * 12.f) * 5.f;
         }
         else if (GroundSpeed > 15.f)
         {
             const float RateScale = bSprinting ? 1.25f : 1.0f;
             WalkPhase += DeltaSeconds * FMath::Clamp(GroundSpeed / 120.f, 2.f, 10.f) * RateScale;
             const float SwingAmp = FMath::Clamp(GroundSpeed / 460.f, 0.f, 1.2f);
-            const float LegSwing = FMath::Sin(WalkPhase) * 32.f * SwingAmp;
-            const float ArmSwing = -FMath::Sin(WalkPhase) * 28.f * SwingAmp;
+            const float SinP = FMath::Sin(WalkPhase);
+            const float CosP = FMath::Cos(WalkPhase);
+            const float LegSwing = SinP * 32.f * SwingAmp;
+            const float ArmSwing = -SinP * 28.f * SwingAmp;
             TargetLeftLegPitch = LegSwing;
             TargetRightLegPitch = -LegSwing;
+            TargetLeftKnee = -FMath::Max(0.f, -CosP) * (bSprinting ? 55.f : 38.f) * SwingAmp;
+            TargetRightKnee = -FMath::Max(0.f, CosP) * (bSprinting ? 55.f : 38.f) * SwingAmp;
             TargetLeftArmPitch = ArmSwing;
             TargetRightArmPitch = -ArmSwing;
+            TargetLeftElbow = FMath::Lerp(28.f, bSprinting ? 72.f : 50.f, FMath::Max(0.f, -SinP));
+            TargetRightElbow = FMath::Lerp(28.f, bSprinting ? 72.f : 50.f, FMath::Max(0.f, SinP));
+            TargetChestYaw = SinP * (bSprinting ? 13.f : 7.f) * SwingAmp;
+            BobZ = FMath::Abs(SinP) * (bSprinting ? 5.0f : 2.8f) * SwingAmp;
+            TargetRiderRoll = FMath::Clamp(-YawRate * 0.045f, -10.f, 10.f);
+            TargetCloakPitch = (bSprinting ? -42.f : -22.f) * FMath::Clamp(SwingAmp, 0.4f, 1.f) + FMath::Sin(WalkPhase * 2.f) * 5.f;
             if (bSprinting)
             {
                 TargetRiderPitch = -10.f;
             }
         }
+        else
+        {
+            // Idle breathing rhythm & gentle cloak settle.
+            const float Breath = FMath::Sin(TimeSec * 2.618f);
+            TargetChestPitch = Breath * 1.8f;
+            BobZ = Breath * 0.9f;
+            TargetCloakPitch = -8.f + Breath * 2.2f;
+        }
         if (LandingDipTimer > 0.f)
         {
             const float Dip = FMath::Sin((LandingDipTimer / 0.22f) * PI);
-            TargetLeftLegPitch = FMath::Lerp(TargetLeftLegPitch, 22.f, Dip);
-            TargetRightLegPitch = FMath::Lerp(TargetRightLegPitch, 22.f, Dip);
+            TargetLeftLegPitch = FMath::Lerp(TargetLeftLegPitch, 26.f, Dip);
+            TargetRightLegPitch = FMath::Lerp(TargetRightLegPitch, 26.f, Dip);
+            TargetLeftKnee = FMath::Lerp(TargetLeftKnee, -44.f, Dip);
+            TargetRightKnee = FMath::Lerp(TargetRightKnee, -44.f, Dip);
+            TargetLeftElbow = FMath::Lerp(TargetLeftElbow, 42.f, Dip);
+            TargetRightElbow = FMath::Lerp(TargetRightElbow, 42.f, Dip);
+        }
+        if (ActionAlpha > 0.f)
+        {
+            if (ActionAnimKind == 1) // Throw
+            {
+                TargetRightArmPitch = FMath::Lerp(TargetRightArmPitch, 86.f, ActionAlpha);
+                TargetRightElbow = FMath::Lerp(TargetRightElbow, 10.f, ActionAlpha);
+                TargetChestYaw += -22.f * ActionAlpha;
+            }
+            else if (ActionAnimKind == 2) // Kick
+            {
+                TargetRightLegPitch = FMath::Lerp(TargetRightLegPitch, 68.f, ActionAlpha);
+                TargetRightKnee = FMath::Lerp(TargetRightKnee, 8.f, ActionAlpha);
+                TargetRiderPitch += 8.f * ActionAlpha;
+            }
+            else if (ActionAnimKind == 3) // Interact reach
+            {
+                TargetRightArmPitch = FMath::Lerp(TargetRightArmPitch, 48.f, ActionAlpha);
+                TargetChestPitch += -10.f * ActionAlpha;
+            }
         }
     }
 
     const float InterpSpeed = MountedWyrm ? 10.f : 12.f;
     CurrentRiderPitch = FMath::FInterpTo(CurrentRiderPitch, TargetRiderPitch, DeltaSeconds, InterpSpeed);
     CurrentRiderRoll = FMath::FInterpTo(CurrentRiderRoll, TargetRiderRoll, DeltaSeconds, InterpSpeed);
+    CurrentChestYaw = FMath::FInterpTo(CurrentChestYaw, TargetChestYaw, DeltaSeconds, InterpSpeed);
+    CurrentChestPitch = FMath::FInterpTo(CurrentChestPitch, TargetChestPitch, DeltaSeconds, 8.f);
+    CurrentHeadYaw = FMath::FInterpTo(CurrentHeadYaw, TargetHeadYaw, DeltaSeconds, 8.f);
+    CurrentCloakPitch = FMath::FInterpTo(CurrentCloakPitch, TargetCloakPitch, DeltaSeconds, 9.f);
     CurrentLeftArmPitch = FMath::FInterpTo(CurrentLeftArmPitch, TargetLeftArmPitch, DeltaSeconds, InterpSpeed);
     CurrentRightArmPitch = FMath::FInterpTo(CurrentRightArmPitch, TargetRightArmPitch, DeltaSeconds, InterpSpeed);
+    CurrentLeftElbow = FMath::FInterpTo(CurrentLeftElbow, TargetLeftElbow, DeltaSeconds, InterpSpeed);
+    CurrentRightElbow = FMath::FInterpTo(CurrentRightElbow, TargetRightElbow, DeltaSeconds, InterpSpeed);
     CurrentArmYaw = FMath::FInterpTo(CurrentArmYaw, TargetArmYaw, DeltaSeconds, InterpSpeed);
     CurrentLeftLegPitch = FMath::FInterpTo(CurrentLeftLegPitch, TargetLeftLegPitch, DeltaSeconds, InterpSpeed);
     CurrentRightLegPitch = FMath::FInterpTo(CurrentRightLegPitch, TargetRightLegPitch, DeltaSeconds, InterpSpeed);
+    CurrentLeftKnee = FMath::FInterpTo(CurrentLeftKnee, TargetLeftKnee, DeltaSeconds, InterpSpeed);
+    CurrentRightKnee = FMath::FInterpTo(CurrentRightKnee, TargetRightKnee, DeltaSeconds, InterpSpeed);
     CurrentLegRoll = FMath::FInterpTo(CurrentLegRoll, TargetLegRoll, DeltaSeconds, InterpSpeed);
 
     if (MountedWyrm)
@@ -422,26 +548,21 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         const float DipZ = (LandingDipTimer > 0.f)
             ? -12.f * FMath::Sin((LandingDipTimer / 0.22f) * PI)
             : 0.f;
-        RiderBody->SetRelativeLocation(FVector(0.0, 0.0, DipZ));
+        RiderBody->SetRelativeLocation(FVector(0.0, 0.0, DipZ + BobZ));
         RiderBody->SetRelativeRotation(FRotator(CurrentRiderPitch, 0.f, CurrentRiderRoll));
     }
 
-    if (LeftArm)
-    {
-        LeftArm->SetRelativeRotation(FRotator(CurrentLeftArmPitch, CurrentArmYaw, 0.f));
-    }
-    if (RightArm)
-    {
-        RightArm->SetRelativeRotation(FRotator(CurrentRightArmPitch, -CurrentArmYaw, 0.f));
-    }
-    if (LeftLeg)
-    {
-        LeftLeg->SetRelativeRotation(FRotator(CurrentLeftLegPitch, 0.f, CurrentLegRoll));
-    }
-    if (RightLeg)
-    {
-        RightLeg->SetRelativeRotation(FRotator(CurrentRightLegPitch, 0.f, -CurrentLegRoll));
-    }
+    if (ChestPivot) ChestPivot->SetRelativeRotation(FRotator(CurrentChestPitch, CurrentChestYaw, 0.f));
+    if (HeadPivot) HeadPivot->SetRelativeRotation(FRotator(0.f, CurrentHeadYaw, 0.f));
+    if (CloakPivot) CloakPivot->SetRelativeRotation(FRotator(CurrentCloakPitch, 0.f, 0.f));
+    if (LeftArm) LeftArm->SetRelativeRotation(FRotator(CurrentLeftArmPitch, CurrentArmYaw, 0.f));
+    if (RightArm) RightArm->SetRelativeRotation(FRotator(CurrentRightArmPitch, -CurrentArmYaw, 0.f));
+    if (LeftForearm) LeftForearm->SetRelativeRotation(FRotator(CurrentLeftElbow, 0.f, 0.f));
+    if (RightForearm) RightForearm->SetRelativeRotation(FRotator(CurrentRightElbow, 0.f, 0.f));
+    if (LeftLeg) LeftLeg->SetRelativeRotation(FRotator(CurrentLeftLegPitch, 0.f, CurrentLegRoll));
+    if (RightLeg) RightLeg->SetRelativeRotation(FRotator(CurrentRightLegPitch, 0.f, -CurrentLegRoll));
+    if (LeftShin) LeftShin->SetRelativeRotation(FRotator(CurrentLeftKnee, 0.f, 0.f));
+    if (RightShin) RightShin->SetRelativeRotation(FRotator(CurrentRightKnee, 0.f, 0.f));
 }
 
 void AReedPlayer::OnRep_Controller()
@@ -660,27 +781,112 @@ void AReedPlayer::BeginPlay()
 #endif
     if (GetNetMode() == NM_DedicatedServer) return;
     EnsureClientOverlay();
-    auto PartOn = [this](USceneComponent* Parent, FVector At, FVector Size, FLinearColor Tint)
+    auto PartOn = [this](USceneComponent* Parent, FVector At, FVector Size, FLinearColor Tint,
+        EReedMaterialPreset Preset = EReedMaterialPreset::WovenCloth, const TCHAR* Mesh = TEXT("Sphere"),
+        FRotator Rot = FRotator::ZeroRotator, float Roughness = -1.f)
     {
-        return ReedShapes::Part(this, Parent, TEXT("Sphere"), At, Size / 100., Tint);
+        return ReedShapes::TexturedPart(this, Parent, Mesh, At, Size / 100., Tint, Preset, 2.f, Rot, true, Roughness);
     };
-    const FLinearColor Bark(.14f,.065f,.045f);
-    const FLinearColor Flax(.96f,.71f,.34f);
-    Tunic = PartOn(RiderBody, {0,0,6}, {51,64,92}, Flax);
+    const FLinearColor Leather(.36f, .21f, .12f);
+    const FLinearColor DarkBoot(.20f, .13f, .08f);
+    const FLinearColor Iron(.42f, .46f, .52f);
+    const FLinearColor FurTrim(.72f, .64f, .52f);
+    const FLinearColor Gold(.92f, .72f, .30f);
+    const FLinearColor Skin(.92f, .74f, .60f);
+    const FLinearColor Flax(.96f, .88f, .72f);
+    const FLinearColor HairColor = (Slot == 2) ? FLinearColor(.16f, .12f, .10f) : FLinearColor(.62f, .30f, .14f);
+
+    // Heroic WoW-Norse V-taper torso + flared knee-length war-tunic skirt with baked dark-hem gradient!
+    {
+        TArray<FVector> TorsoC = { {0,0,-38}, {0,0,-22}, {0,0,-8}, {0,0,8}, {0,0,26}, {0,0,36} };
+        TArray<FVector2D> TorsoR = { {21,15}, {17,13}, {14,11}, {18,13}, {22,14}, {13,10} };
+        TArray<FLinearColor> TorsoCols = {
+            FLinearColor(0.55f, 0.50f, 0.46f),
+            FLinearColor(0.76f, 0.72f, 0.68f),
+            FLinearColor(0.88f, 0.86f, 0.84f),
+            FLinearColor(0.96f, 0.94f, 0.92f),
+            FLinearColor(1.00f, 0.98f, 0.95f),
+            FLinearColor(0.92f, 0.88f, 0.84f)
+        };
+        Tunic = ReedShapes::TaperedLoft(this, ChestPivot, FVector::ZeroVector, FRotator::ZeroRotator,
+            TorsoC, TorsoR, Flax, EReedMaterialPreset::NorseTunic, 1.5f, &TorsoCols, 12);
+    }
+
+    // Braided leather war-belt, golden Norse rune buckle, & shaggy wolf-fur shoulder mantle.
+    PartOn(ChestPivot, {0, 0, -8}, {32, 30, 9}, Leather, EReedMaterialPreset::TreeBark);
+    PartOn(ChestPivot, {13, 0, -8}, {6, 14, 11}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cube"));
+    PartOn(ChestPivot, {-2, 0, 29}, {40, 56, 16}, FurTrim, EReedMaterialPreset::PipFur);
+    PartOn(ChestPivot, {-2, 0, 34}, {26, 36, 10}, Leather, EReedMaterialPreset::TreeBark);
+
+    // Fixed physically thick double-sided Nordic cloak with warm gold-hem baked gradient!
+    CloakMesh = ReedShapes::DrapedCloak(this, CloakPivot, FVector::ZeroVector, FRotator::ZeroRotator,
+        40.f, 66.f, 82.f, 16.f, Flax, EReedMaterialPreset::NorseTunic,
+        FLinearColor(1.0f, 0.98f, 0.94f), FLinearColor(0.68f, 0.62f, 0.56f));
     OnRep_Slot();
-    PartOn(RiderBody, {0,0,55}, {47,46,49}, Bark);
-    PartOn(RiderBody, {0,0,38}, {56,64,19}, Flax);
-    PartOn(RiderBody, {-3,0,69}, {72,77,11}, Flax);
-    PartOn(RiderBody, {-3,0,75}, {48,51,23}, Flax);
+
+    // Strapped Norse wooden buckler shield mounted flat on the cloak back (Cylinder flat face along local Z -> pitch 90 to X).
+    PartOn(CloakPivot, {-12, 4, -22}, {46, 46, 5}, Leather, EReedMaterialPreset::TreeBark, TEXT("Cylinder"), FRotator(90.f, 0.f, 0.f));
+    PartOn(CloakPivot, {-15, 4, -22}, {8, 14, 14}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Sphere"));
+    PartOn(CloakPivot, {-11.5, 4, -22}, {50, 50, 3.5}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"), FRotator(90.f, 0.f, 0.f));
+
+    // Solid neck bridging shoulders to jaw + realistic heroic-scale Norse head (SmoothSkin, zero fabric weave!).
+    {
+        TArray<FVector> NeckC = { {0,0,-8}, {0,0,0}, {0,0,8} };
+        TArray<FVector2D> NeckR = { {8.0,8.0}, {7.5,7.5}, {7.5,7.5} };
+        ReedShapes::TaperedLoft(this, HeadPivot, FVector::ZeroVector, FRotator::ZeroRotator,
+            NeckC, NeckR, Skin, EReedMaterialPreset::SmoothSkin, 1.f, nullptr, 10);
+
+        TArray<FVector> HeadC = { {0,0,0}, {2,0,8}, {1,0,18}, {-1,0,26} };
+        TArray<FVector2D> HeadR = { {9,10}, {12,13}, {12.5,13}, {8.5,8.5} };
+        ReedShapes::TaperedLoft(this, HeadPivot, FVector::ZeroVector, FRotator::ZeroRotator,
+            HeadC, HeadR, Skin, EReedMaterialPreset::SmoothSkin, 1.f, nullptr, 10);
+    }
+    // Nose bridge & brow ridge.
+    PartOn(HeadPivot, {12, 0, 12}, {5, 4, 7}, Skin, EReedMaterialPreset::SmoothSkin, TEXT("Cube"));
+    // Braided Norse beard / hair lock framing the jaw.
+    PartOn(HeadPivot, {6, 0, 3}, {10, 15, 11}, HairColor, EReedMaterialPreset::TreeBark);
+    // Fur-lined Nordic ranger hood & iron Viking brow circlet (NO UFO saucer hat!).
+    {
+        TArray<FVector> HoodC = { {-4,0,10}, {-6,0,20}, {-10,0,27}, {-18,0,23} };
+        TArray<FVector2D> HoodR = { {15.5,14.5}, {15,15}, {11,11}, {5,5} };
+        ReedShapes::TaperedLoft(this, HeadPivot, FVector::ZeroVector, FRotator::ZeroRotator,
+            HoodC, HoodR, Leather, EReedMaterialPreset::NorseTunic, 1.5f, nullptr, 10);
+    }
+    PartOn(HeadPivot, {2, 0, 21}, {26, 26, 5}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"));
+    PartOn(HeadPivot, {13, 0, 21}, {5, 6, 7}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cube"));
+
     for (double Side : {-1., 1.})
     {
-        PartOn(RiderBody, {21,Side*9,56}, {6,6,9}, Flax);
+        // Expressive eyes.
+        ReedShapes::Part(this, HeadPivot, TEXT("Sphere"), {12.5, Side * 5.2, 13.5}, {0.038, 0.038, 0.045}, FLinearColor(.08f, .06f, .05f));
+        // Broad heroic hammered-iron & fur WoW shoulder pauldrons with gilded rim!
+        PartOn(ChestPivot, {0, Side * 27, 26}, {28, 22, 18}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Sphere"), FRotator(0.f, 0.f, static_cast<float>(Side * 22.f)));
+        PartOn(ChestPivot, {0, Side * 29, 20}, {30, 24, 6}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cube"), FRotator(0.f, 0.f, static_cast<float>(Side * 22.f)));
+        // Sculpted small Norse wing/horn crest on helm brow.
+        ReedShapes::CurvedHorn(this, HeadPivot, FVector(0.f, Side * 13.f, 22.f), FRotator(16.f, static_cast<float>(Side * 20.f), 0.f),
+            16.f, 2.4f, 9.f, static_cast<float>(Side * 7.f), Gold, EReedMaterialPreset::ArmorMetal);
+
+        // Heroic 2-segment arms (muscular sleeve, iron-rimmed bracer & SmoothSkin hand).
         USceneComponent* ArmPivot = Side < 0 ? LeftArm.Get() : RightArm.Get();
+        USceneComponent* ForearmPivot = Side < 0 ? LeftForearm.Get() : RightForearm.Get();
         USceneComponent* LegPivot = Side < 0 ? LeftLeg.Get() : RightLeg.Get();
-        PartOn(ArmPivot, {3,Side*1,-19}, {21,19,51}, Bark);
-        PartOn(ArmPivot, {6,Side*1,-40}, {18,17,16}, Flax);
-        PartOn(LegPivot, {0,0,-27}, {21,22,66}, Bark);
-        PartOn(LegPivot, {6,0,-54}, {36,24,18}, Bark);
+        USceneComponent* ShinPivot = Side < 0 ? LeftShin.Get() : RightShin.Get();
+
+        TArray<FVector> UpperArmC = { {0,0,0}, {1,0,-12}, {2,0,-24} };
+        TArray<FVector2D> UpperArmR = { {9,8.5}, {8,7.5}, {7,6.5} };
+        ReedShapes::TaperedLoft(this, ArmPivot, FVector::ZeroVector, FRotator::ZeroRotator, UpperArmC, UpperArmR, Flax, EReedMaterialPreset::NorseTunic, 1.f, nullptr, 8);
+        PartOn(ForearmPivot, {2, 0, -11}, {15, 14, 24}, Leather, EReedMaterialPreset::TreeBark);
+        PartOn(ForearmPivot, {2, 0, -16}, {16, 15, 6}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"));
+        PartOn(ForearmPivot, {3, 0, -24}, {13, 12, 11}, Skin, EReedMaterialPreset::SmoothSkin);
+
+        // Heroic 2-segment legs (thigh, iron knee-guard, fur-cuffed Viking boot).
+        TArray<FVector> ThighC = { {0,0,0}, {0,0,-14}, {1,0,-28} };
+        TArray<FVector2D> ThighR = { {10.5,10}, {9.5,9}, {8,7.5} };
+        ReedShapes::TaperedLoft(this, LegPivot, FVector::ZeroVector, FRotator::ZeroRotator, ThighC, ThighR, Leather, EReedMaterialPreset::WovenCloth, 1.f, nullptr, 8);
+        PartOn(ShinPivot, {7, 0, -2}, {9, 13, 11}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Cube"));
+        PartOn(ShinPivot, {0, 0, -6}, {20, 20, 10}, FurTrim, EReedMaterialPreset::PipFur);
+        PartOn(ShinPivot, {1, 0, -20}, {17, 17, 28}, DarkBoot, EReedMaterialPreset::TreeBark);
+        PartOn(ShinPivot, {7, 0, -33}, {32, 19, 13}, DarkBoot, EReedMaterialPreset::TreeBark);
     }
 }
 
@@ -1098,10 +1304,10 @@ void AReedPlayer::Tick(float DeltaSeconds)
 #endif
 }
 
-void AReedPlayer::Interact() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Interact); }
-void AReedPlayer::Retrieve() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Retrieve); }
-void AReedPlayer::ThrowBall() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Throw); }
-void AReedPlayer::Kick() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Kick); }
+void AReedPlayer::Interact() { if (!bGameMenuOpen) { ActionAnimKind = 3; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Interact); } }
+void AReedPlayer::Retrieve() { if (!bGameMenuOpen) { ActionAnimKind = 3; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Retrieve); } }
+void AReedPlayer::ThrowBall() { if (!bGameMenuOpen) { ActionAnimKind = 1; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Throw); } }
+void AReedPlayer::Kick() { if (!bGameMenuOpen) { ActionAnimKind = 2; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Kick); } }
 void AReedPlayer::ToggleMat() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Mat); }
 void AReedPlayer::ToggleMount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Mount); }
 void AReedPlayer::Dismount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Dismount); }

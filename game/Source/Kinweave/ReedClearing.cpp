@@ -3,12 +3,36 @@
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Engine/PostProcessVolume.h"
+#include "Materials/MaterialInterface.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/App.h"
 #include "ReedMat.h"
 #include "ReedShapes.h"
+
+namespace
+{
+struct FRuneStoneDef
+{
+    FVector Location;
+    FRotator Rotation;
+    float Height;
+    float Width;
+    FLinearColor GlowColor;
+};
+
+static const FRuneStoneDef GRuneStones[] = {
+    { FVector(-1150, 950, 0),  FRotator(4.f, -35.f, -3.f),  260.f, 82.f, FLinearColor(1.0f, 0.68f, 0.24f) },
+    { FVector(780, 1220, 0),   FRotator(-3.f, -135.f, 2.f), 240.f, 76.f, FLinearColor(0.42f, 0.88f, 1.0f) },
+    { FVector(-1250, -780, 0), FRotator(2.f, 38.f, 4.f),    275.f, 84.f, FLinearColor(0.42f, 0.88f, 1.0f) },
+    { FVector(840, -1240, 0),  FRotator(-4.f, 140.f, -2.f), 245.f, 74.f, FLinearColor(1.0f, 0.68f, 0.24f) },
+};
+}
 
 AReedClearing::AReedClearing()
 {
@@ -69,6 +93,17 @@ AReedClearing::AReedClearing()
     LaunchCliff->InitBoxExtent(FVector(700, 500, 450));
     LaunchCliff->SetRelativeLocation(FVector(0, -3650, 450));
     LaunchCliff->SetCollisionProfileName(TEXT("BlockAll"));
+
+    // Server-authoritative colliders matching the 4 standing Norse runestones.
+    for (int32 i = 0; i < UE_ARRAY_COUNT(GRuneStones); ++i)
+    {
+        const FName Name(*FString::Printf(TEXT("RuneStoneCol%d"), i));
+        UBoxComponent* Col = CreateDefaultSubobject<UBoxComponent>(Name);
+        Col->SetupAttachment(RootComponent);
+        Col->InitBoxExtent(FVector(46, 52, 145));
+        Col->SetRelativeLocationAndRotation(GRuneStones[i].Location + FVector(0, 0, 130), GRuneStones[i].Rotation);
+        Col->SetCollisionProfileName(TEXT("BlockAll"));
+    }
 }
 
 FReedWind AReedClearing::WindAt(const FVector& Location)
@@ -155,31 +190,110 @@ void AReedClearing::BeginPlay()
         return;
     }
 
+    // WoW: Howling Fjord golden-hour sun with god rays, soft skylight fill & real volumetric clouds.
     auto* Sun = NewObject<UDirectionalLightComponent>(this);
     Sun->SetMobility(EComponentMobility::Movable);
-    Sun->SetWorldRotation(FRotator(-34.f, 40.f, 0.f));
-    Sun->SetIntensity(4.2f);
-    Sun->SetLightColor(FLinearColor(1.f, .86f, .68f));
+    Sun->SetWorldRotation(FRotator(-24.f, 38.f, 0.f));
+    Sun->SetIntensity(4.8f);
+    Sun->SetLightColor(FLinearColor(1.0f, 0.87f, 0.68f));
+    Sun->SetIndirectLightingIntensity(1.45f);
+    Sun->SetVolumetricScatteringIntensity(2.2f);
     Sun->SetAtmosphereSunLight(true);
+    Sun->bEnableLightShaftOcclusion = true;
+    Sun->OcclusionMaskDarkness = 0.30f;
+    Sun->OcclusionDepthRange = 80000.f;
+    Sun->bEnableLightShaftBloom = true;
+    Sun->BloomScale = 0.42f;
+    Sun->BloomThreshold = 1.15f;
+    Sun->BloomMaxBrightness = 4.2f;
+    Sun->BloomTint = FColor(255, 224, 168);
+    Sun->LightSourceAngle = 1.5f;
+    Sun->DynamicShadowDistanceMovableLight = 16000.f;
+    Sun->DynamicShadowCascades = 4;
+    Sun->CascadeDistributionExponent = 2.5f;
+    Sun->ContactShadowLength = 0.06f;
     Sun->RegisterComponent();
+
     NewObject<USkyAtmosphereComponent>(this)->RegisterComponent();
+
+    // Real UE 5.9 volumetric clouds replacing placeholder UFO spheres!
+    auto* Clouds = NewObject<UVolumetricCloudComponent>(this);
+    Clouds->LayerBottomAltitude = 2.5f;
+    Clouds->LayerHeight = 4.0f;
+    Clouds->TracingStartMaxDistance = 350.f;
+    if (UMaterialInterface* CloudMat = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
+    {
+        Clouds->Material = CloudMat;
+    }
+    Clouds->RegisterComponent();
+
     auto* Sky = NewObject<USkyLightComponent>(this);
     Sky->SetMobility(EComponentMobility::Movable);
     Sky->bRealTimeCapture = true;
-    Sky->SetIntensity(0.85f);
+    Sky->SetIntensity(1.15f);
+    Sky->SetIndirectLightingIntensity(1.35f);
+    Sky->SetVolumetricScatteringIntensity(1.0f);
     Sky->RegisterComponent();
+
     auto* Mist = NewObject<UExponentialHeightFogComponent>(this);
-    Mist->SetFogDensity(.008f);
-    Mist->SetStartDistance(1600.f);
-    Mist->SetFogHeightFalloff(0.15f);
-    Mist->SetFogInscatteringColor(FLinearColor(.54f, .72f, .82f));
+    Mist->SetFogDensity(0.012f);
+    Mist->SetFogHeightFalloff(0.18f);
+    Mist->SetStartDistance(450.f);
+    Mist->SetFogInscatteringColor(FLinearColor(0.56f, 0.74f, 0.86f));
+    Mist->DirectionalInscatteringExponent = 6.0f;
+    Mist->DirectionalInscatteringLuminance = FLinearColor(1.0f, 0.84f, 0.56f);
+    Mist->bEnableVolumetricFog = true;
+    Mist->VolumetricFogScatteringDistribution = 0.45f;
+    Mist->VolumetricFogAlbedo = FColor(232, 240, 248);
+    Mist->VolumetricFogExtinctionScale = 1.35f;
+    Mist->VolumetricFogDistance = 9500.f;
+    Mist->VolumetricFogStartDistance = 120.f;
     Mist->RegisterComponent();
 
+    // Unbound post-process volume for Lumen GI/reflections, warm vibrancy & subtle bloom.
+    if (UWorld* World = GetWorld())
+    {
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        if (APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
+        {
+            PPV->bUnbound = true;
+            PPV->bEnabled = true;
+            PPV->Priority = 1.f;
+            PPV->Settings.bOverride_BloomIntensity = true;
+            PPV->Settings.BloomIntensity = 0.55f;
+            PPV->Settings.bOverride_BloomThreshold = true;
+            PPV->Settings.BloomThreshold = 1.05f;
+            PPV->Settings.bOverride_AutoExposureMethod = true;
+            PPV->Settings.AutoExposureMethod = AEM_Manual;
+            // The stylized sun uses a fixed exposure independent of shutter speed, ISO and aperture.
+            PPV->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+            PPV->Settings.AutoExposureApplyPhysicalCameraExposure = false;
+            PPV->Settings.bOverride_AutoExposureBias = true;
+            PPV->Settings.AutoExposureBias = 0.35f;
+            PPV->Settings.bOverride_ColorSaturation = true;
+            PPV->Settings.ColorSaturation = FVector4(1.10, 1.10, 1.06, 1.0);
+            PPV->Settings.bOverride_ColorContrast = true;
+            PPV->Settings.ColorContrast = FVector4(1.04, 1.04, 1.04, 1.0);
+            PPV->Settings.bOverride_VignetteIntensity = true;
+            PPV->Settings.VignetteIntensity = 0.22f;
+            PPV->Settings.bOverride_DynamicGlobalIlluminationMethod = true;
+            PPV->Settings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
+            PPV->Settings.bOverride_ReflectionMethod = true;
+            PPV->Settings.ReflectionMethod = EReflectionMethod::Lumen;
+        }
+    }
+
     using ReedShapes::Part;
+    using ReedShapes::TexturedPart;
     // Outer valley floor beneath the clearing meadow to frame high-altitude views.
-    Part(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -28), FVector(165, 165, .5), FLinearColor(.12f,.24f,.15f));
-    Part(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -26), FVector(79, 79, .5), FLinearColor(.18f,.34f,.15f));
-    Part(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -10), FVector(35, 35, .2), FLinearColor(.22f,.39f,.13f));
+    TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -28), FVector(165, 165, .5),
+        FLinearColor(.68f, .80f, .70f), EReedMaterialPreset::MeadowGrass, 28.f);
+    TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -26), FVector(79, 79, .5),
+        FLinearColor(.86f, .92f, .82f), EReedMaterialPreset::MeadowGrass, 16.f);
+    TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(0, 0, -10), FVector(35, 35, .2),
+        FLinearColor(.94f, .98f, .90f), EReedMaterialPreset::MeadowGrass, 9.f);
     FRandomStream Seeds(614);
     for (int32 Side = 0; Side < 24; ++Side)
     {
@@ -193,47 +307,111 @@ void AReedClearing::BeginPlay()
         const bool bEasternArc = Out.X > 0.55;
         const float ExtraRadius = bEasternArc ? 500.f : 0.f;
         const FVector Bank = Out * (1870.f + ExtraRadius);
-        Part(this, RootComponent, TEXT("Sphere"), Bank,
-            FVector(3.0, bEasternArc ? 9.6 : 7.6, 3.2), FLinearColor(.2f,.37f,.18f), Turn);
-        Part(this, RootComponent, TEXT("Sphere"), Out * (Seeds.FRandRange(3500, 4800) + ExtraRadius),
-            FVector(30, 37, Seeds.FRandRange(5, 15)), FLinearColor(.08f,.23f,.23f), Turn);
+        // Sculpted angular mossy granite crags replacing smooth perimeter mounds!
+        ReedShapes::SculptedRock(this, RootComponent, Bank + FVector(0, 0, -25), Turn,
+            FVector(210.f, bEasternArc ? 440.f : 340.f, Seeds.FRandRange(125.f, 205.f)),
+            100 + Side * 7, FLinearColor(.74f, .80f, .76f), EReedMaterialPreset::CliffStone, 3.0f);
+        // Towering distant Nordic fjord cliff walls framing the horizon.
+        ReedShapes::SculptedRock(this, RootComponent, Out * (Seeds.FRandRange(3700, 5000) + ExtraRadius),
+            Turn + FRotator(0, Seeds.FRandRange(-15.f, 15.f), 0),
+            FVector(950.f, 1350.f, Seeds.FRandRange(520.f, 1250.f)),
+            200 + Side * 13, FLinearColor(.56f, .64f, .70f), EReedMaterialPreset::CliffStone, 5.5f);
 
+        // Tall sculpted Nordic spruce pines (6-tier drooping serrated boughs) replacing broccoli spheres!
         const FVector Trunk = Out * (Seeds.FRandRange(2050, 2670) + ExtraRadius);
-        const float Height = Seeds.FRandRange(280, 560);
-        Part(this, RootComponent, TEXT("Cylinder"), Trunk + FVector(0, 0, Height / 2),
-            FVector(1.26, 1.26, (Height + 80) / 100), FLinearColor(.18f,.084f,.044f));
-        for (int32 Layer = 0; Layer < 3; ++Layer)
+        const float TreeH = Seeds.FRandRange(480.f, 880.f);
+        const float CrownR = TreeH * Seeds.FRandRange(0.32f, 0.42f);
+        const FRotator TreeRot(Seeds.FRandRange(-3.f, 3.f), Seeds.FRandRange(0.f, 360.f), Seeds.FRandRange(-3.f, 3.f));
+        ReedShapes::NordicPine(this, RootComponent, Trunk, TreeRot, TreeH, CrownR, 300 + Side * 17);
+
+        // Scatter 3D wild-grass tufts around each tree base & clearing rim.
+        for (int32 gt = 0; gt < 2; ++gt)
         {
-            const FVector Crown = Trunk + Across * (Layer - 1) * 145 + FVector(0, 0, Height + (Layer % 2) * 130);
-            Part(this, RootComponent, TEXT("Sphere"), Crown, FVector(4.5, 4.2, 3.6),
-                Layer == 1 ? FLinearColor(.46f,.61f,.16f) : FLinearColor(.13f,.39f,.17f));
+            const FVector TuftPos = Out * (Seeds.FRandRange(1280, 1680) + (bEasternArc ? 350.f : 0.f)) + Across * Seeds.FRandRange(-190, 190);
+            if (TuftPos.X < 900.0 || TuftPos.X > 2020.0)
+            {
+                ReedShapes::GrassTuft(this, RootComponent, TuftPos, Seeds.FRandRange(0.f, 360.f),
+                    Seeds.FRandRange(0.85f, 1.45f), FLinearColor(0.92f, 0.98f, 0.84f));
+            }
         }
         for (int32 Reed = -1; Reed <= 1; ++Reed)
         {
             const FVector Stem = Out * (Seeds.FRandRange(1550, 1680) + ExtraRadius) + Across * (Reed * 30 + 70);
             const float Length = Seeds.FRandRange(65, 145);
-            Part(this, RootComponent, TEXT("Cylinder"), Stem + FVector(0, 0, Length / 2),
-                FVector(.061, .061, Length / 100), FLinearColor(.37f,.41f,.085f));
-            Part(this, RootComponent, TEXT("Sphere"), Stem + FVector(0, 0, Length),
-                FVector(.15, .15, .38), FLinearColor(.86f,.47f,.12f));
+            TexturedPart(this, RootComponent, TEXT("Cylinder"), Stem + FVector(0, 0, Length / 2),
+                FVector(.061, .061, Length / 100), FLinearColor(.68f, .78f, .36f),
+                EReedMaterialPreset::WovenRush, 1.f);
+            TexturedPart(this, RootComponent, TEXT("Sphere"), Stem + FVector(0, 0, Length),
+                FVector(.15, .15, .38), FLinearColor(.92f, .58f, .24f),
+                EReedMaterialPreset::WovenRush, 1.f);
         }
     }
 
-    // Matching visual mounds for the NE and SE radial step connectors.
+    // Matching mossy crags for the NE and SE radial step connectors.
     const float GapAngles[] = { 52.5f, 307.5f };
-    for (float Angle : GapAngles)
+    for (int32 GIdx = 0; GIdx < 2; ++GIdx)
     {
-        const FRotator Turn(0.f, Angle, 0.f);
-        Part(this, RootComponent, TEXT("Sphere"), Turn.Vector() * 2100.0,
-            FVector(7.2, 3.0, 3.2), FLinearColor(.2f, .37f, .18f), Turn);
+        const FRotator Turn(0.f, GapAngles[GIdx], 0.f);
+        ReedShapes::SculptedRock(this, RootComponent, Turn.Vector() * 2100.0 + FVector(0, 0, -25), Turn,
+            FVector(340.f, 220.f, 165.f), 500 + GIdx * 11, FLinearColor(.74f, .80f, .76f), EReedMaterialPreset::CliffStone, 3.0f);
+    }
+
+    // Iconic WoW-Norse landmarks (strictly outside gameplay/smoke corridors!):
+    // 1. Viking Timber Archway & Twin Glowing Iron Braziers framing the Launch Ramp foot (open 640 cm wide, beam at Z=420).
+    for (double SideX : { -320.0, 320.0 })
+    {
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(SideX, -1680.0, 210.0),
+            FVector(0.32, 0.32, 4.30), FLinearColor(0.58f, 0.44f, 0.34f), EReedMaterialPreset::TreeBark, 2.f);
+        // Dragon-prow rafter horn on top of pillar.
+        ReedShapes::CurvedHorn(this, RootComponent, FVector(SideX, -1680.0, 415.0),
+            FRotator(18.f, SideX < 0 ? 180.f : 0.f, 0.f), 90.f, 11.f, 48.f, 0.f,
+            FLinearColor(0.50f, 0.38f, 0.28f), EReedMaterialPreset::TreeBark);
+        // Iron brazier bowl & warm glowing embers + compact flickering inner flame core.
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(SideX * 0.82, -1600.0, 75.0),
+            FVector(0.24, 0.24, 1.50), FLinearColor(0.36f, 0.40f, 0.46f), EReedMaterialPreset::ArmorMetal, 1.f);
+        TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(SideX * 0.82, -1600.0, 152.0),
+            FVector(0.52, 0.52, 0.26), FLinearColor(0.28f, 0.30f, 0.34f), EReedMaterialPreset::ArmorMetal, 1.f);
+        // Glowing ember bed (CarvedRune steady warm glow, no boxy water-shader orb).
+        TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(SideX * 0.82, -1600.0, 162.0),
+            FVector(0.36, 0.36, 0.12), FLinearColor(0.95f, 0.36f, 0.06f), EReedMaterialPreset::CarvedRune, 1.f, FRotator::ZeroRotator, false);
+        TexturedPart(this, RootComponent, TEXT("Cone"), FVector(SideX * 0.82, -1600.0, 174.0),
+            FVector(0.18, 0.18, 0.24), FLinearColor(1.0f, 0.72f, 0.22f), EReedMaterialPreset::CarvedRune, 1.f, FRotator::ZeroRotator, false);
+        TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(SideX * 0.82, -1600.0, 170.0),
+            FVector(0.28, 0.28, 0.30), FLinearColor(1.0f, 0.56f, 0.14f), EReedMaterialPreset::WindMist, 1.f, FRotator::ZeroRotator, false, -1.f, 0.32f);
+        auto* FireLight = NewObject<UPointLightComponent>(this);
+        FireLight->SetupAttachment(RootComponent);
+        FireLight->SetRelativeLocation(FVector(SideX * 0.82, -1600.0, 195.0));
+        FireLight->SetIntensity(3500.f);
+        FireLight->SetLightColor(FLinearColor(1.0f, 0.52f, 0.14f));
+        FireLight->SetAttenuationRadius(950.f);
+        FireLight->SetCastShadows(false);
+        FireLight->RegisterComponent();
+    }
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0.0, -1680.0, 425.0),
+        FVector(7.20, 0.36, 0.38), FLinearColor(0.54f, 0.40f, 0.30f), EReedMaterialPreset::TreeBark, 3.f);
+
+    // 2. Four carved Norse standing RuneStone monoliths around the meadow rim (shared transforms with RuneStoneCol0..3).
+    for (const FRuneStoneDef& Def : GRuneStones)
+    {
+        ReedShapes::RuneStone(this, RootComponent, Def.Location, Def.Rotation, Def.Height, Def.Width, Def.GlowColor);
+    }
+
+    // 3. Weathered wooden riverbank mooring posts flanking the crossing corridor (leaving ford open).
+    for (double PostY : { -780.0, -340.0, 340.0, 780.0 })
+    {
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(1365.0, PostY, 48.0),
+            FVector(0.18, 0.18, 1.15), FLinearColor(0.62f, 0.48f, 0.36f),
+            EReedMaterialPreset::TreeBark, 1.5f, FRotator(0.f, 0.f, PostY < 0 ? 4.f : -4.f));
     }
 
     // Wet clay bank (X in [920, 1380], |Y| <= 950).
     FRandomStream RiverSeeds(881);
-    Part(this, RootComponent, TEXT("Cube"), FVector(1150, 0, 0.25),
-        FVector(4.60, 19.0, 0.015), FLinearColor(.33f, .21f, .11f));
-    Part(this, RootComponent, TEXT("Cube"), FVector(1335, 0, 0.35),
-        FVector(0.90, 18.8, 0.015), FLinearColor(.25f, .16f, .09f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(1150, 0, 0.25),
+        FVector(4.60, 19.0, 0.015), FLinearColor(.92f, .82f, .72f),
+        EReedMaterialPreset::WetClay, 6.f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(1335, 0, 0.35),
+        FVector(0.90, 18.8, 0.015), FLinearColor(.72f, .64f, .56f),
+        EReedMaterialPreset::WetClay, 3.f, FRotator::ZeroRotator, true, 0.22f);
     for (int32 Patch = 0; Patch < 14; ++Patch)
     {
         const double PX = RiverSeeds.FRandRange(970, 1320);
@@ -241,17 +419,20 @@ void AReedClearing::BeginPlay()
         const double SX = RiverSeeds.FRandRange(1.0, 2.1);
         const double SY = RiverSeeds.FRandRange(1.4, 3.0);
         const bool bPuddle = (Patch % 3) == 0;
-        Part(this, RootComponent, TEXT("Cylinder"), FVector(PX, PY, bPuddle ? 0.90 : 0.65),
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(PX, PY, bPuddle ? 0.90 : 0.65),
             FVector(SX, SY, 0.012),
-            bPuddle ? FLinearColor(.16f, .15f, .14f) : FLinearColor(.39f, .25f, .12f),
-            FRotator(0, RiverSeeds.FRandRange(-20, 20), 0));
+            bPuddle ? FLinearColor(.42f, .46f, .48f) : FLinearColor(.98f, .84f, .70f),
+            EReedMaterialPreset::WetClay, 2.f,
+            FRotator(0, RiverSeeds.FRandRange(-20, 20), 0), true,
+            bPuddle ? 0.08f : 0.38f);
     }
 
-    // Shallow river (X in [1380, 1980], |Y| <= 1150) with teal-slate water sheet at Z = 3.0.
-    Part(this, RootComponent, TEXT("Cube"), FVector(1680, 0, 1.5),
-        FVector(6.00, 23.0, 0.03), FLinearColor(.14f, .38f, .44f), FRotator::ZeroRotator, false);
+    // Shallow river (X in [1380, 1980], |Y| <= 1150) using WoW: Forever flowing PBR water shader.
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(1680, 0, 1.5),
+        FVector(6.00, 23.0, 0.03), FLinearColor::White,
+        EReedMaterialPreset::RiverWater, 6.f, FRotator::ZeroRotator, false);
 
-    // Lighter current streaks elongated along +Y to telegraph downstream drift.
+    // Subtle translucent foam/current streaks drifting along +Y to telegraph downstream flow.
     for (int32 Col = 0; Col < 5; ++Col)
     {
         const double SX = 1455.0 + Col * 112.0;
@@ -263,10 +444,11 @@ void AReedClearing::BeginPlay()
                 continue;
             }
             const bool bBright = ((Col + Row) & 1) == 0;
-            UStaticMeshComponent* Streak = Part(this, RootComponent, TEXT("Cube"), FVector(SX, SY, 3.05),
+            UStaticMeshComponent* Streak = TexturedPart(this, RootComponent, TEXT("Cube"), FVector(SX, SY, 3.05),
                 FVector(bBright ? 0.14 : 0.09, bBright ? 1.35 : 0.95, 0.006),
-                bBright ? FLinearColor(.42f, .67f, .70f) : FLinearColor(.30f, .55f, .60f),
-                FRotator::ZeroRotator, false);
+                bBright ? FLinearColor(.78f, .96f, 1.0f) : FLinearColor(.56f, .86f, .94f),
+                EReedMaterialPreset::WindMist, 1.f, FRotator::ZeroRotator, false, -1.f,
+                bBright ? 0.34f : 0.20f);
             RiverStreaks.Add({ Streak, SX, SY, 3.05 });
         }
     }
@@ -277,24 +459,27 @@ void AReedClearing::BeginPlay()
         const double SX = RiverSeeds.FRandRange(1420, 1940);
         const double SY = RiverSeeds.FRandRange(-1040, 1040);
         const float ScaleXY = RiverSeeds.FRandRange(0.28f, 0.62f);
-        Part(this, RootComponent, TEXT("Sphere"), FVector(SX, SY, 1.6),
+        TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(SX, SY, 1.6),
             FVector(ScaleXY * 1.15f, ScaleXY, RiverSeeds.FRandRange(0.10f, 0.18f)),
-            (Stone % 2) == 0 ? FLinearColor(.31f, .32f, .30f) : FLinearColor(.39f, .36f, .30f),
-            FRotator(0, RiverSeeds.FRandRange(0, 180), 0));
+            (Stone % 2) == 0 ? FLinearColor(.78f, .80f, .78f) : FLinearColor(.88f, .82f, .74f),
+            EReedMaterialPreset::CliffStone, 1.5f,
+            FRotator(0, RiverSeeds.FRandRange(0, 180), 0), true, 0.42f);
     }
 
     // Subtle pale gravel-shoal bar marking the calmer ford (X in [1380, 1980], |Y| <= 140).
-    Part(this, RootComponent, TEXT("Cube"), FVector(1680.0, 0.0, 3.5),
-        FVector(5.90, 2.70, 0.008), FLinearColor(.52f, .59f, .54f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(1680.0, 0.0, 3.5),
+        FVector(5.90, 2.70, 0.008), FLinearColor(.86f, .92f, .86f),
+        EReedMaterialPreset::CliffStone, 4.f, FRotator::ZeroRotator, false);
     for (int32 Shoal = 0; Shoal < 10; ++Shoal)
     {
         const double GX = RiverSeeds.FRandRange(1410, 1950);
         const double GY = RiverSeeds.FRandRange(-125, 125);
         const float GScale = RiverSeeds.FRandRange(0.24f, 0.52f);
-        Part(this, RootComponent, TEXT("Cylinder"), FVector(GX, GY, 3.5),
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(GX, GY, 3.5),
             FVector(GScale * 1.2f, GScale, 0.01f),
-            (Shoal % 2) == 0 ? FLinearColor(.62f, .64f, .56f) : FLinearColor(.55f, .60f, .52f),
-            FRotator(0, RiverSeeds.FRandRange(0, 180), 0));
+            (Shoal % 2) == 0 ? FLinearColor(.94f, .95f, .88f) : FLinearColor(.84f, .88f, .80f),
+            EReedMaterialPreset::CliffStone, 1.2f,
+            FRotator(0, RiverSeeds.FRandRange(0, 180), 0), false);
     }
 
     // Reed clumps flanking both banks, leaving the central crossing corridor open.
@@ -309,68 +494,82 @@ void AReedClearing::BeginPlay()
                 const double OX = BaseX + RiverSeeds.FRandRange(-18.0, 18.0);
                 const double OY = CY + Stalk * 26.0 + RiverSeeds.FRandRange(-10.0, 10.0);
                 const float Height = RiverSeeds.FRandRange(80.f, 145.f);
-                Part(this, RootComponent, TEXT("Cylinder"), FVector(OX, OY, Height / 2.f),
-                    FVector(.06f, .06f, Height / 100.f), FLinearColor(.34f, .42f, .10f));
-                Part(this, RootComponent, TEXT("Sphere"), FVector(OX, OY, Height),
-                    FVector(.14f, .14f, .36f), FLinearColor(.80f, .45f, .13f));
+                TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(OX, OY, Height / 2.f),
+                    FVector(.06f, .06f, Height / 100.f), FLinearColor(.64f, .76f, .36f),
+                    EReedMaterialPreset::WovenRush, 1.f);
+                TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(OX, OY, Height),
+                    FVector(.14f, .14f, .36f), FLinearColor(.90f, .56f, .24f),
+                    EReedMaterialPreset::WovenRush, 1.f);
             }
         }
     }
 
     // Far shore (X in [1980, 2320], |Y| <= 1050): mossy green-gold strip.
-    Part(this, RootComponent, TEXT("Cube"), FVector(2150, 0, 0.1),
-        FVector(3.40, 21.0, 0.018), FLinearColor(.26f, .42f, .16f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(2150, 0, 0.1),
+        FVector(3.40, 21.0, 0.018), FLinearColor(.88f, .96f, .78f),
+        EReedMaterialPreset::MeadowGrass, 6.f);
     for (int32 Moss = 0; Moss < 10; ++Moss)
     {
         const double MX = RiverSeeds.FRandRange(2030, 2260);
         const double MY = RiverSeeds.FRandRange(-920, 920);
-        Part(this, RootComponent, TEXT("Cylinder"), FVector(MX, MY, 0.72),
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(MX, MY, 0.72),
             FVector(RiverSeeds.FRandRange(0.9, 1.8), RiverSeeds.FRandRange(1.2, 2.5), 0.012),
-            FLinearColor(.38f, .49f, .17f),
+            FLinearColor(.96f, 1.0f, .78f),
+            EReedMaterialPreset::FoliageCanopy, 2.f,
             FRotator(0, RiverSeeds.FRandRange(-25, 25), 0));
     }
 
     // Northern Launch Ramp slab matching LaunchRamp collision box exactly.
-    Part(this, RootComponent, TEXT("Cube"), FVector(0, -2450, 425),
-        FVector(17.5, 5.6, 0.5), FLinearColor(.36f, .34f, .30f), FRotator(31.f, -90.f, 0.f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0, -2450, 425),
+        FVector(17.5, 5.6, 0.5), FLinearColor(.92f, .90f, .86f),
+        EReedMaterialPreset::CliffStone, 5.f, FRotator(31.f, -90.f, 0.f));
     // Soft stone apron guiding the eye north from the clearing edge to the ramp foot.
-    Part(this, RootComponent, TEXT("Cube"), FVector(0, -1580, 0.35),
-        FVector(5.2, 3.2, 0.015), FLinearColor(.38f, .35f, .28f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0, -1580, 0.35),
+        FVector(5.2, 3.2, 0.015), FLinearColor(.94f, .90f, .82f),
+        EReedMaterialPreset::CliffStone, 3.f);
 
     // Launch Cliff Plateau rock block and mossy overlook cap (top at Z = 900).
-    Part(this, RootComponent, TEXT("Cube"), FVector(0, -3650, 450),
-        FVector(14.0, 10.0, 9.0), FLinearColor(.27f, .30f, .29f));
-    Part(this, RootComponent, TEXT("Cube"), FVector(0, -3650, 899.0),
-        FVector(13.8, 9.8, 0.04), FLinearColor(.24f, .40f, .17f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0, -3650, 450),
+        FVector(14.0, 10.0, 9.0), FLinearColor(.84f, .88f, .90f),
+        EReedMaterialPreset::CliffStone, 6.f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0, -3650, 899.0),
+        FVector(13.8, 9.8, 0.04), FLinearColor(.92f, .98f, .88f),
+        EReedMaterialPreset::MeadowGrass, 6.f);
     // Flank buttresses anchoring the cliff visually into the fjord basin (kept below Z = 885).
-    Part(this, RootComponent, TEXT("Cube"), FVector(-760, -3620, 320),
-        FVector(3.4, 7.6, 6.4), FLinearColor(.22f, .26f, .27f), FRotator(0.f, 12.f, 0.f));
-    Part(this, RootComponent, TEXT("Cube"), FVector(780, -3600, 350),
-        FVector(3.6, 7.2, 7.0), FLinearColor(.23f, .27f, .28f), FRotator(0.f, -10.f, 0.f));
-    Part(this, RootComponent, TEXT("Cube"), FVector(40, -4220, 290),
-        FVector(10.5, 3.8, 5.8), FLinearColor(.21f, .25f, .26f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(-760, -3620, 320),
+        FVector(3.4, 7.6, 6.4), FLinearColor(.78f, .84f, .88f),
+        EReedMaterialPreset::CliffStone, 5.f, FRotator(0.f, 12.f, 0.f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(780, -3600, 350),
+        FVector(3.6, 7.2, 7.0), FLinearColor(.80f, .86f, .90f),
+        EReedMaterialPreset::CliffStone, 5.f, FRotator(0.f, -10.f, 0.f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(40, -4220, 290),
+        FVector(10.5, 3.8, 5.8), FLinearColor(.76f, .82f, .86f),
+        EReedMaterialPreset::CliffStone, 5.f);
 
     // Two warm woven launch pennants/poles flanking the cliff overlook at (+-280, -3180, 900).
     for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
     {
         const double PX = SideIdx == 0 ? -280.0 : 280.0;
         const FLinearColor BannerColor = SideIdx == 0
-            ? FLinearColor(.86f, .47f, .12f)
-            : FLinearColor(.82f, .68f, .28f);
-        Part(this, RootComponent, TEXT("Cylinder"), FVector(PX, -3180.0, 1030.0),
-            FVector(0.11, 0.11, 2.60), FLinearColor(.24f, .15f, .09f));
-        UStaticMeshComponent* Banner = Part(this, RootComponent, TEXT("Cube"), FVector(PX, -3238.0, 1135.0),
-            FVector(0.05, 1.15, 0.34), BannerColor, FRotator(-4.f, 0.f, 0.f));
+            ? FLinearColor(.92f, .52f, .16f)
+            : FLinearColor(.92f, .76f, .32f);
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(PX, -3180.0, 1030.0),
+            FVector(0.11, 0.11, 2.60), FLinearColor(.76f, .64f, .54f),
+            EReedMaterialPreset::TreeBark, 2.f);
+        UStaticMeshComponent* Banner = TexturedPart(this, RootComponent, TEXT("Cube"), FVector(PX, -3238.0, 1135.0),
+            FVector(0.05, 1.15, 0.34), BannerColor,
+            EReedMaterialPreset::WovenCloth, 2.f, FRotator(-4.f, 0.f, 0.f));
         Pennants.Add({ Banner, static_cast<float>(SideIdx * 1.7f) });
         Part(this, RootComponent, TEXT("Sphere"), FVector(PX, -3180.0, 1166.0),
-            FVector(0.18, 0.18, 0.18), FLinearColor(.88f, .72f, .34f));
+            FVector(0.18, 0.18, 0.18), FLinearColor(.92f, .76f, .36f));
     }
 
-    // Extended northern fjord water sheet beyond the cliff base (X in [-7000, 7000], Y in [-8200, -2800]).
-    Part(this, RootComponent, TEXT("Cube"), FVector(0, -5500, 1.5),
-        FVector(140.0, 54.0, 0.03), FLinearColor(.10f, .29f, .38f), FRotator::ZeroRotator, false);
+    // Extended northern fjord water sheet beyond the cliff base using flowing PBR water shader.
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0, -5500, 1.5),
+        FVector(140.0, 54.0, 0.03), FLinearColor::White,
+        EReedMaterialPreset::FjordWater, 24.f, FRotator::ZeroRotator, false);
 
-    // Three thermals: stacked open pale mist rings ascending from Z = 250 to 2400 (shadowless).
+    // Three thermals: stacked translucent glowing mist rings ascending from Z = 250 to 2400.
     struct FThermalVisual
     {
         double X;
@@ -405,13 +604,14 @@ void AReedClearing::BeginPlay()
                 const float AngleDeg = Seg * (360.f / Segments) + Ring * 14.f;
                 const FRotator Rot(0.f, AngleDeg, 0.f);
                 const FVector Offset = Rot.Vector() * RingRadius;
-                Part(this, RingPivot, TEXT("Cube"), Offset,
-                    FVector(0.16, ArcScaleY, 0.14), MistColor, Rot, false);
+                TexturedPart(this, RingPivot, TEXT("Cube"), Offset,
+                    FVector(0.16, ArcScaleY, 0.14), MistColor,
+                    EReedMaterialPreset::WindMist, 1.f, Rot, false, -1.f, 0.28f);
             }
         }
     }
 
-    // Ridge-lift band: subtle pale horizontal wind-ribbon strips along Y = -2550, Z = 750..1200 (shadowless).
+    // Ridge-lift band: translucent glowing horizontal wind-ribbon strips along Y = -2550, Z = 750..1200.
     const double RibbonHeights[] = { 750.0, 960.0, 1180.0 };
     for (int32 Row = 0; Row < 3; ++Row)
     {
@@ -422,15 +622,15 @@ void AReedClearing::BeginPlay()
             const double RZ = RibbonHeights[Row] + (Col % 2 == 0 ? 0.0 : 35.0);
             const FVector BasePos(RX, RY, RZ);
             const float BaseYaw = Col * 4.f;
-            UStaticMeshComponent* Ribbon = Part(this, RootComponent, TEXT("Cube"), BasePos,
+            UStaticMeshComponent* Ribbon = TexturedPart(this, RootComponent, TEXT("Cube"), BasePos,
                 FVector(3.2, 0.12, 0.08),
-                Row == 1 ? FLinearColor(.86f, .94f, .98f) : FLinearColor(.75f, .89f, .95f),
-                FRotator(0.f, BaseYaw, 0.f), false);
+                Row == 1 ? FLinearColor(.86f, .96f, 1.0f) : FLinearColor(.75f, .90f, .98f),
+                EReedMaterialPreset::WindMist, 1.f, FRotator(0.f, BaseYaw, 0.f), false, -1.f, 0.26f);
             WindRibbons.Add({ Ribbon, BasePos, static_cast<float>(Row * 1.1f + Col * 0.7f), BaseYaw });
         }
     }
 
-    // Rocky spires and sea-stacks framing the wider fjord valley flight circuit.
+    // Jagged sculpted fjord sea-stacks framing the wider flight circuit (no flat cylinders or UFO clouds!).
     const FVector Spires[] = {
         FVector(-3200, -4900, 0),
         FVector(-5100, -3700, 0),
@@ -444,39 +644,18 @@ void AReedClearing::BeginPlay()
         FVector(-4500, 2400, 0),
     };
     FRandomStream FjordSeeds(409);
-    for (const FVector& Base : Spires)
+    for (int32 SIdx = 0; SIdx < UE_ARRAY_COUNT(Spires); ++SIdx)
     {
-        const float SpireHeight = FjordSeeds.FRandRange(950.f, 2100.f);
-        const float SpireWidth = FjordSeeds.FRandRange(4.8f, 8.2f);
-        Part(this, RootComponent, TEXT("Cylinder"), Base + FVector(0, 0, SpireHeight * 0.5f),
-            FVector(SpireWidth, SpireWidth * 0.85f, SpireHeight / 100.f),
-            FLinearColor(.20f, .25f, .28f), FRotator(0.f, FjordSeeds.FRandRange(0.f, 180.f), 0.f));
-        Part(this, RootComponent, TEXT("Sphere"), Base + FVector(0, 0, SpireHeight),
-            FVector(SpireWidth * 0.95f, SpireWidth * 0.82f, FjordSeeds.FRandRange(2.4f, 4.5f)),
-            FLinearColor(.17f, .31f, .22f));
-    }
-
-    // High soft cloud puffs framing the valley horizon (Z = 2200..3000).
-    const FVector Clouds[] = {
-        FVector(-2600, -4200, 2450),
-        FVector(2400, -4700, 2650),
-        FVector(-4800, -1800, 2350),
-        FVector(4600, -2100, 2750),
-        FVector(-400, -6100, 2850),
-        FVector(3400, 1200, 2550),
-        FVector(-3800, 1400, 2400),
-        FVector(600, 3600, 2900),
-    };
-    for (const FVector& CloudCenter : Clouds)
-    {
-        const float ScaleX = FjordSeeds.FRandRange(10.0f, 17.0f);
-        const float ScaleY = FjordSeeds.FRandRange(6.5f, 11.0f);
-        Part(this, RootComponent, TEXT("Sphere"), CloudCenter,
-            FVector(ScaleX, ScaleY, FjordSeeds.FRandRange(2.0f, 3.4f)),
-            FLinearColor(.91f, .93f, .95f), FRotator::ZeroRotator, false);
-        Part(this, RootComponent, TEXT("Sphere"), CloudCenter + FVector(280.f, 140.f, 95.f),
-            FVector(ScaleX * 0.62f, ScaleY * 0.68f, FjordSeeds.FRandRange(1.6f, 2.6f)),
-            FLinearColor(.95f, .96f, .97f), FRotator::ZeroRotator, false);
+        const FVector& Base = Spires[SIdx];
+        const float SpireHeight = FjordSeeds.FRandRange(1100.f, 2200.f);
+        const float SpireWidth = FjordSeeds.FRandRange(480.f, 820.f);
+        ReedShapes::SculptedRock(this, RootComponent, Base + FVector(0, 0, SpireHeight * 0.42f),
+            FRotator(FjordSeeds.FRandRange(-5.f, 5.f), FjordSeeds.FRandRange(0.f, 180.f), FjordSeeds.FRandRange(-5.f, 5.f)),
+            FVector(SpireWidth, SpireWidth * 0.78f, SpireHeight * 0.56f), 800 + SIdx * 19,
+            FLinearColor(.70f, .78f, .86f), EReedMaterialPreset::CliffStone, 5.0f);
+        // Perched Nordic pines crowning distant sea-stacks.
+        ReedShapes::NordicPine(this, RootComponent, Base + FVector(0, 0, SpireHeight * 0.88f),
+            FRotator(0.f, FjordSeeds.FRandRange(0.f, 360.f), 0.f), 420.f, 165.f, 950 + SIdx * 7);
     }
 }
 

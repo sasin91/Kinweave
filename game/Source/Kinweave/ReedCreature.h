@@ -61,13 +61,47 @@ private:
     TObjectPtr<USceneComponent> Body;
 
     UPROPERTY()
+    TObjectPtr<USceneComponent> SpineFront;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> HeadPivot;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> LeftEar;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> RightEar;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> FrontLeftLeg;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> FrontRightLeg;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> BackLeftLeg;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> BackRightLeg;
+
+    UPROPERTY()
+    TArray<TObjectPtr<USceneComponent>> TailPivots;
+
+    UPROPERTY()
     TArray<TObjectPtr<UStaticMeshComponent>> Plumes;
 
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> SenseCrest;
+
     FVector Home = FVector::ZeroVector;
+    FVector LastActorPos = FVector::ZeroVector;
+    bool bHasLastPos = false;
+    float SmoothedSpeed = 0.f;
     TWeakObjectPtr<AActor> ReturnTarget;
     TWeakObjectPtr<AReedForage> SpottedForage;
     float Remaining = 0.f;
     float CrouchRemaining = 0.f;
     float Phase = 0.f;
+    float AnimClock = 0.f;
     bool bTappedThisChase = false;
 };

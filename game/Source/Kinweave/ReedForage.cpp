@@ -32,15 +32,16 @@ void AReedForage::BeginPlay()
     }
 
     using ReedShapes::Part;
+    using ReedShapes::TexturedPart;
 
     ReedGroup = NewObject<USceneComponent>(this, TEXT("ReedGroup"));
     ReedGroup->SetupAttachment(RootComponent);
     ReedGroup->RegisterComponent();
 
     // Woven river-reed bundle drifting gently above the shallow water.
-    const FLinearColor StalkColor(.38f, .52f, .16f);
-    const FLinearColor TipColor(.86f, .58f, .18f);
-    const FLinearColor CordColor(.62f, .44f, .16f);
+    const FLinearColor StalkColor(.62f, .76f, .30f);
+    const FLinearColor TipColor(.96f, .68f, .26f);
+    const FLinearColor CordColor(.82f, .62f, .28f);
 
     const float YawAngles[] = { -22.f, 0.f, 18.f, 38.f };
     const float Tilts[] = { 62.f, 70.f, 65.f, 72.f };
@@ -54,20 +55,21 @@ void AReedForage::BeginPlay()
     for (int32 Idx = 0; Idx < 4; ++Idx)
     {
         const FRotator Rot(Tilts[Idx], YawAngles[Idx], 0.f);
-        Part(this, ReedGroup, TEXT("Cylinder"), Offsets[Idx],
-            FVector(0.065, 0.065, 0.90), StalkColor, Rot);
+        TexturedPart(this, ReedGroup, TEXT("Cylinder"), Offsets[Idx],
+            FVector(0.065, 0.065, 0.90), StalkColor, EReedMaterialPreset::WovenRush, 1.f, Rot);
         const FVector TipOffset = Offsets[Idx] + Rot.RotateVector(FVector(0.0, 0.0, 42.0));
-        Part(this, ReedGroup, TEXT("Sphere"), TipOffset,
-            FVector(0.14, 0.14, 0.28), TipColor, Rot);
+        TexturedPart(this, ReedGroup, TEXT("Sphere"), TipOffset,
+            FVector(0.14, 0.14, 0.28), TipColor, EReedMaterialPreset::WovenRush, 1.f, Rot);
     }
 
     // Center cord tie holding the drifting bundle together.
-    Part(this, ReedGroup, TEXT("Cylinder"), FVector(0.0, 2.0, 13.0),
-        FVector(0.28, 0.28, 0.10), CordColor, FRotator(90.f, 12.f, 0.f));
+    TexturedPart(this, ReedGroup, TEXT("Cylinder"), FVector(0.0, 2.0, 13.0),
+        FVector(0.28, 0.28, 0.10), CordColor, EReedMaterialPreset::WovenRush, 1.f, FRotator(90.f, 12.f, 0.f));
 
     // Bright golden-green shimmer ring shown only when highlighted by sense_current.
-    Beacon = Part(this, RootComponent, TEXT("Cylinder"), FVector(0.0, 0.0, 4.5),
-        FVector(1.55, 1.55, 0.025), FLinearColor(0.72f, 0.96f, 0.28f));
+    Beacon = TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(0.0, 0.0, 4.5),
+        FVector(1.55, 1.55, 0.025), FLinearColor(0.72f, 0.96f, 0.28f),
+        EReedMaterialPreset::WindMist, 1.f, FRotator::ZeroRotator, false, -1.f, 0.55f);
 
     ApplyVisualState();
 }

@@ -172,19 +172,43 @@ private:
     TObjectPtr<USceneComponent> RiderBody;
 
     UPROPERTY()
+    TObjectPtr<USceneComponent> ChestPivot;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> HeadPivot;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> CloakPivot;
+
+    UPROPERTY()
     TObjectPtr<USceneComponent> LeftArm;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> LeftForearm;
 
     UPROPERTY()
     TObjectPtr<USceneComponent> RightArm;
 
     UPROPERTY()
+    TObjectPtr<USceneComponent> RightForearm;
+
+    UPROPERTY()
     TObjectPtr<USceneComponent> LeftLeg;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> LeftShin;
 
     UPROPERTY()
     TObjectPtr<USceneComponent> RightLeg;
 
     UPROPERTY()
-    TObjectPtr<UStaticMeshComponent> Tunic;
+    TObjectPtr<USceneComponent> RightShin;
+
+    UPROPERTY()
+    TObjectPtr<UMeshComponent> Tunic;
+
+    UPROPERTY()
+    TObjectPtr<UMeshComponent> CloakMesh;
 
     void LookUp(float Value);
     void TurnRight(float Value);
@@ -222,6 +246,18 @@ private:
     float CurrentLeftLegPitch = 0.f;
     float CurrentRightLegPitch = 0.f;
     float CurrentLegRoll = 0.f;
+    float CurrentChestYaw = 0.f;
+    float CurrentChestPitch = 0.f;
+    float CurrentHeadYaw = 0.f;
+    float CurrentCloakPitch = -8.f;
+    float CurrentLeftKnee = 0.f;
+    float CurrentRightKnee = 0.f;
+    float CurrentLeftElbow = 12.f;
+    float CurrentRightElbow = 12.f;
+    float PrevGroundYaw = 0.f;
+    bool bHasPrevGroundYaw = false;
+    float ActionAnimTimer = 0.f;
+    uint8 ActionAnimKind = 0; // 0=None, 1=Throw, 2=Kick, 3=Interact
     bool bDiscoveredPlay = false;
     bool bDiscoveredMatOnClay = false;
     bool bDiscoveredTailwind = false;
