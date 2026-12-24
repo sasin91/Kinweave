@@ -41,6 +41,15 @@ A dual-window Vulkan check with a disposable woven save showed both players at 2
 
 A separate Vulkan run captured [the connected client view](reedwake.png). The test invokes the same Blueprint-callable actions as the input bindings. Live-display two-player control feel, physical gamepad hardware (no physical controller was connected on the test host), WAN play and a packaged dedicated server remain unverified.
 
+### Options and closing windows
+
+Two more suites need a Vulkan host. Run them by name:
+
+- `options` saves a Low preset, 75% render scale, 25% music, more brightness and a 1024×576 window, then checks that two new processes load and apply them. It uses a disposable settings folder and draws the Graphics and Sound tabs in both windows to `game/Saved/ReedTest/options-*.png`.
+- `window_close` closes the guest window and, separately, a networked client's window. Each player's body and seat must be gone afterwards.
+
+On 2026-12-24 a one-off capture of the mixer output measured RMS 0.0080 at full master volume, 0.0040 at 50%, and silence at 0% or with sound off. The test does not click the controls or cover real fullscreen switching. Nobody has judged the balance by ear.
+
 ## Headless clearing
 
 From the repository root on Linux with Node 24+ and the Rust toolchain, run

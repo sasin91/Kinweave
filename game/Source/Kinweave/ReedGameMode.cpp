@@ -1,5 +1,6 @@
 #include "ReedGameMode.h"
 
+#include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -135,6 +136,11 @@ void AReedGameMode::StartPlay()
                         if (AReedPlayer* GuestPlayer = Cast<AReedPlayer>(Second->PlayerController->GetPawn()))
                         {
                             GuestWindow = NewObject<UReedGuestWindow>(this);
+                            // Wait a tick so Slate finishes destroying the window first.
+                            GuestWindow->OnClosedByPlayer.BindWeakLambda(this, [this]()
+                            {
+                                GetWorldTimerManager().SetTimerForNextTick(this, &AReedGameMode::RemoveGuest);
+                            });
                             GuestWindow->Open(GetWorld(), GuestPlayer);
                         }
                     }
@@ -600,6 +606,15 @@ APawn* AReedGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* Pl
     return Pawn;
 }
 
+void AReedGameMode::RemoveGuest()
+{
+    // Logout drops held items, dismounts and frees the seat. The pawn goes with its controller.
+    if (APlayerController* Guest = Cast<APlayerController>(Seats[1].Get()); Guest && Guest->IsLocalController())
+    {
+        UGameplayStatics::RemovePlayer(Guest, true);
+    }
+}
+
 void AReedGameMode::Logout(AController* Player)
 {
     if (APawn* Pawn = Player ? Player->GetPawn() : nullptr)
@@ -630,6 +645,19 @@ void AReedGameMode::Logout(AController* Player)
         if (Seat.Get() == Player) Seat.Reset();
     }
     Super::Logout(Player);
+#if WITH_EDITOR
+    if (FParse::Param(FCommandLine::Get(), TEXT("ReedCheckLeave")))
+    {
+        FTimerHandle Timer;
+        GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this]()
+        {
+            int32 Bodies = 0;
+            for (TActorIterator<AReedPlayer> It(GetWorld()); It; ++It) ++Bodies;
+            const int32 Seated = Seats[0].IsValid() + Seats[1].IsValid();
+            UE_LOG(LogTemp, Display, TEXT("ReedTest left bodies=%d seats=%d"), Bodies, Seated);
+        }), .5f, false);
+    }
+#endif
 }
 
 bool AReedGameMode::TryGather(AReedPlayer* Player)

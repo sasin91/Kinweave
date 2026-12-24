@@ -768,6 +768,26 @@ def test_dual_render():
             assert lit > total // 4, f"Dark scene in {logs / (view + '.png')}"
 
 
+def test_window_close():
+    """Close the guest window, then a networked client's window, and check that each player leaves."""
+    with tempfile.TemporaryDirectory() as directory, Session(Path(directory)) as session:
+        dual = session.unreal(
+            "close-guest", "/Engine/Maps/Entry", "-game", "-KinweaveDualWindow", "-KinweaveOffline",
+            "-ReedCloseWindow", "-ReedCheckLeave", render=True,
+        )
+        rust_port = read_rust_port(session.backend(0, name="close-rust"))
+        port = free_udp_port()
+        host = session.unreal(
+            "close-host", "/Engine/Maps/Entry", "-server", f"-port={port}", f"-KinweavePort={rust_port}",
+            "-ReedCheckLeave",
+        )
+        wait_for(host, "Reedwake ready at revision 0", timeout=90)
+        client = session.unreal("close-client", f"127.0.0.1:{port}", "-game", "-ReedCloseWindow", render=True)
+        assert wait_for_regex(dual, r"ReedTest left (.*)", timeout=180).group(1).strip() == "bodies=1 seats=1"
+        assert dual[0].poll() is None, "Closing the guest window ended the game"
+        assert wait_for_regex(host, r"ReedTest left (.*)", timeout=180).group(1).strip() == "bodies=0 seats=0"
+
+
 def test_options():
     """Choose low graphics and quieter music, then read them back in a new process and draw each tab."""
     suffix = f"OptionsCheck{os.getpid()}"
@@ -848,6 +868,7 @@ def main():
     suites["dual_render"] = test_dual_render
     suites["wind_audio"] = test_wind_audio
     suites["options"] = test_options
+    suites["window_close"] = test_window_close
     unknown = [name for name in requested if name not in suites]
     if unknown:
         raise SystemExit(

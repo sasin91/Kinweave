@@ -382,6 +382,14 @@ void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
     GuestSlateWindow->SetOnWindowClosed(FOnWindowClosed::CreateUObject(this, &UReedGuestWindow::HandleWindowClosed));
     FSlateApplication::Get().AddWindow(GuestSlateWindow.ToSharedRef());
 #if WITH_EDITOR
+    if (FParse::Param(FCommandLine::Get(), TEXT("ReedCloseWindow")))
+    {
+        FTimerHandle CloseTimer;
+        World->GetTimerManager().SetTimer(CloseTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+        {
+            if (GuestSlateWindow.IsValid()) GuestSlateWindow->RequestDestroyWindow();
+        }), 3.f, false);
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("ReedCheckViews")))
     {
         FString Page;
@@ -414,6 +422,7 @@ void UReedGuestWindow::HandleWindowClosed(const TSharedRef<SWindow>& Window)
         GuestSlateWindow.Reset();
     }
     Close();
+    OnClosedByPlayer.ExecuteIfBound();
 }
 
 void UReedGuestWindow::SetOverlayVisible(bool bVisible)

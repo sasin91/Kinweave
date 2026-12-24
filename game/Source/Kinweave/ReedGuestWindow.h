@@ -25,6 +25,8 @@ public:
     void SetOverlayVisible(bool bVisible);
     void SetCharacterPaneVisible(bool bVisible);
     void ShowOptions(int32 Tab);
+    // The person closed the window, rather than the game.
+    FSimpleDelegate OnClosedByPlayer;
     void SetMenuCallbacks(const FReedMenuCallbacks& InCallbacks);
     void SetMenuOptions(const FReedMenuOptions& InOptions);
     void SetGameMenuVisible(bool bVisible);

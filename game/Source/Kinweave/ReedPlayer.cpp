@@ -35,6 +35,7 @@
 #include "ReedInstrument.h"
 #include "ReedJam.h"
 #include "ReedLocomotion.h"
+#include "Widgets/SWindow.h"
 #include "ReedMat.h"
 #include "ReedSettings.h"
 #include "ReedWyrm.h"
@@ -578,6 +579,14 @@ void AReedPlayer::BeginPlay()
 {
     Super::BeginPlay();
 #if WITH_EDITOR
+    if (GetNetMode() == NM_Client && FParse::Param(FCommandLine::Get(), TEXT("ReedCloseWindow")))
+    {
+        FTimerHandle CloseTimer;
+        GetWorldTimerManager().SetTimer(CloseTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+        {
+            if (TSharedPtr<SWindow> Window = GetWorld()->GetGameViewport()->GetWindow()) Window->RequestDestroyWindow();
+        }), 3.f, false);
+    }
     if (GetNetMode() != NM_DedicatedServer && FParse::Value(FCommandLine::Get(), TEXT("ReedTest="), Scenario))
     {
         FTimerHandle Timer;

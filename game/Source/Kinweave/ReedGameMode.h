@@ -45,6 +45,7 @@ public:
     void ToggleControlsOverlay();
     void ToggleCharacterPane(int32 Slot);
     void HandleEscape(int32 Slot);
+    void RemoveGuest();
 #if WITH_EDITOR
     void CheckOptions(const FString& Page);
 #endif

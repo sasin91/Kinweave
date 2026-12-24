@@ -46,6 +46,18 @@ Looking up raises the flute through five notes of A minor pentatonic, so two pla
 
 `python3 tools/make-instruments.py` regenerates the drum, flute and whistle recordings. The import command is in [import-instruments.py](../tools/import-instruments.py).
 
+## Graphics and sound options
+
+`Esc` then **Options** opens three tabs:
+
+- **Graphics:** a Low to Epic preset, window mode and size, render scale, frame limit, V-Sync and brightness, plus separate levels for shadows, lighting, reflections, fog, textures, effects, post processing and anti-aliasing. Changing one of the levels turns the preset into "Custom". Low turns off Lumen lighting, Lumen reflections and volumetric fog.
+- **Sound:** on or off, master, music, wind and ambience, instruments (including Moss's whistle), effects and horn, and whether sound continues in the background.
+- **Gameplay:** mouse sensitivity, invert look and the HUD. These last for the session.
+
+[`UReedSettings`](../game/Source/Kinweave/ReedSettings.h) extends Unreal's `UGameUserSettings`. Graphics and sound save to `GameUserSettings.ini` on each machine, so both local windows share them. The server and Rust never see them, much as WoW keeps `Config.wtf` on the client. `kinweave.MusicVolume` and `kinweave.WindVolume` multiply the menu levels. Split-screen always starts at 1600×800 in a window.
+
+Closing player 2's window removes that player and drops anything they hold. Player 1 plays on. Relaunch to bring player 2 back. Closing player 1's window ends the game.
+
 ### Walking and the camera
 
 With free hands the body turns towards travel. Holding the ball, a mat or an instrument faces it towards the camera, as does a throw or kick for half a second. Throws, kicks and mats always aim along the camera. The wheel zooms from 180 to 800 cm on foot and 420 to 1100 cm mounted, each remembered for the session. In `--split` it belongs to player 1.
