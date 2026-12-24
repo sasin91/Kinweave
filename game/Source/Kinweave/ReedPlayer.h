@@ -127,6 +127,7 @@ public:
     bool IsTailwind() const { return bTailwind; }
 
     UCameraComponent* GetViewCamera() const { return ViewCamera; }
+    UReedCameraRig* GetCameraRig() const { return CameraRig; }
 
 protected:
     virtual void BeginPlay() override;
@@ -240,6 +241,7 @@ private:
 
     void LookUp(float Value);
     void TurnRight(float Value);
+    void ZoomCamera(float Value);
     bool IsSplitScreenGuest() const;
     void EnsureClientOverlay();
     void ToggleControlsOverlay();

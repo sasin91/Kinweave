@@ -756,6 +756,7 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
         Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
         Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::TurnRight);
         Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
+        Input->BindAxisKey(EKeys::MouseWheelAxis, this, &AReedPlayer::ZoomCamera);
         if (GetNetMode() == NM_Client)
         {
             Input->BindKey(EKeys::F1, IE_Pressed, this, &AReedPlayer::ToggleControlsOverlay);
@@ -778,12 +779,21 @@ void AReedPlayer::LookUp(float Value)
     AddControllerPitchInput(Value * MouseSensitivity * Sign);
 }
 
+void AReedPlayer::ZoomCamera(float Value)
+{
+    if (bGameMenuOpen || Value == 0.f) return;
+    CameraRig->AddZoom(Value);
+}
+
 void AReedPlayer::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    CameraRig->Update(CameraArm, ViewCamera,
-        {MountedWyrm != nullptr, bTailwind || DashQuirkTimer > 0.f, bSprinting && GetVelocity().Size2D() > 300.f},
-        DeltaSeconds);
+    if (IsLocallyControlled())
+    {
+        CameraRig->Update(CameraArm, ViewCamera,
+            {MountedWyrm != nullptr, bTailwind || DashQuirkTimer > 0.f, bSprinting && GetVelocity().Size2D() > 300.f},
+            DeltaSeconds);
+    }
     LandingDipTimer = FMath::Max(0.f, LandingDipTimer - DeltaSeconds);
 
     bool bNearGroundWhileMounted = false;
