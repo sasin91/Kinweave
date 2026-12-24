@@ -20,6 +20,7 @@ struct FReedWind
     bool bInRidgeLift = false;
 };
 
+class UAudioComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 
@@ -43,6 +44,17 @@ protected:
     virtual void Tick(float DeltaSeconds) override;
 
 private:
+    void UpdateWindAudio(float DeltaSeconds);
+
+    UPROPERTY(VisibleAnywhere, Category = "Reedwake|Wind")
+    TObjectPtr<UAudioComponent> MeadowBreeze;
+
+    UPROPERTY(VisibleAnywhere, Category = "Reedwake|Wind")
+    TObjectPtr<UAudioComponent> RidgeWind;
+
+    float WindExposure = 0.f;
+    bool bPlayingWind = false;
+
     struct FThermalRingAnim
     {
         TWeakObjectPtr<USceneComponent> Pivot;

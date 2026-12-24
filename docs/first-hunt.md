@@ -30,7 +30,7 @@ Land between the pennants and dismount. The wyrm taps the hammer twice against t
 
 The wyrm lays the handle across your palm. This time the claw stays folded. When you reach to give it back, the wyrm tucks its forehead against yours and draws a wing around you both.
 
-For a moment all you can see is sunlight coming through the thin skin of the wing. Then it lifts. The silver thing has come up for air again.
+For a moment all you can see is sunlight coming through the thin skin of the wing. The whistle of the icewind falls away. You hear the slow creak of the saddle and one enormous, contented breath. Then the wing lifts. The silver thing has come up for air again.
 
 Yrsa comes up the ramp with the net over her shoulder. She stops halfway through tying a knot.
 

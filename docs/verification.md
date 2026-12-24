@@ -21,6 +21,12 @@ Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specif
   Live Vulkan visual inspection is still needed to verify normals, shading, emissive runes, volumetric clouds, brazier glow and silhouettes.
 - **`basket_m7` (Milestone 7)** passed. Player 1 gathered a reed, Rust stopped and player 2 joined while weaving was paused. After reconnect both saw the woven basket at revision 2. A kick and a wide throw left it woven. Player 2 sank the next shot. Both clients saw seeds and the scored stage at revision 8. After restarting Rust and Unreal, player 1 scored again. Only the pickup and throw advanced the revision to 10 and bonds stayed at [2, 2]. The offline solo run completed all three steps without changing the save. A separate solo run also scored at a 30 FPS cap.
 
+### Wind audio
+
+Run `python3 tools/verify-unreal.py wind_audio` on Linux with Vulkan. The offline flight uses the SDL3 disk driver to capture Unreal’s mixer output in a temporary directory. It checks for silent or clipped output and a shift from the brighter meadow to low wind and back. The default headless suites keep sound disabled.
+
+For a listening check, stay in the meadow for at least 31 seconds, then on the ridge for at least 38 seconds. Listen for gaps or clicks on repeat. With two windows, leave one player in the meadow and take the other to the cliff. Both textures should be audible together.
+
 ### Dual-window rendering
 
 After `tools/reedwake build`, run `python3 tools/verify-unreal.py dual_render` separately on a Vulkan host. This offline test renders both Slate windows with `-RenderOffscreen`. It checks that software Lumen has mesh distance fields enabled and more than a quarter of the central scene pixels in each window exceed 24/255 in at least one channel. Inspect `game/Saved/ReedTest/pip-view.png` and `moss-view.png` for lighting and material quality. Both views passed at 1280×720. The default headless suites skip GPU checks.

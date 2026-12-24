@@ -1,4 +1,5 @@
 """Loopback verification suites using uncooked Unreal processes and disposable Rust worlds."""
+from array import array
 import json
 import os
 from pathlib import Path
@@ -51,8 +52,11 @@ class Session:
         wait_for(child, "listening ")
         return child
 
-    def unreal(self, name, *args, exec_cmds=(), render=False):
+    def unreal(self, name, *args, exec_cmds=(), render=False, audio_file=None):
         cmds = ["t.MaxFPS 60", *exec_cmds]
+        env = os.environ.copy()
+        if audio_file:
+            env.update(SDL_AUDIO_DRIVER="disk", SDL_AUDIO_DISK_OUTPUT_FILE=str(audio_file))
         return self.launch(
             name,
             [
@@ -60,7 +64,7 @@ class Session:
                 project,
                 *args,
                 *(["-RenderOffscreen", "-vulkan"] if render else ["-nullrhi", "-NoShaderCompile"]),
-                "-nosound",
+                *([] if audio_file else ["-nosound"]),
                 "-unattended",
                 "-nosplash",
                 "-NoP4",
@@ -71,6 +75,7 @@ class Session:
                 f"-ExecCmds={', '.join(cmds)}",
                 f"-abslog={logs}/{name}-engine.log",
             ],
+            env=env,
         )
 
     def server(self, revision, rust_port, name=None, exec_cmds=(), timeout=90):
@@ -726,6 +731,41 @@ def test_dual_render():
             assert lit > total // 4, f"Dark scene in {logs / (view + '.png')}"
 
 
+def test_wind_audio():
+    """Capture a real flight through SDL3 without using the desktop speakers."""
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "wind.raw"
+        with Session(None) as session:
+            rider = session.unreal(
+                "wind-audio", "/Engine/Maps/Entry", "-game", "-windowed", "-ResX=960", "-ResY=540",
+                "-KinweaveOffline", "-ReedTest=windriding", render=True, audio_file=output,
+            )
+            wait_for(rider, "SDL disk i/o audio driver", timeout=180)
+            channels = int(wait_for_regex(rider, r"Output buffers initialized: .*Channels=(\d+)").group(1))
+            rate = int(wait_for_regex(rider, r"Sample Rate:\s+(\d+)").group(1))
+            for marker in ("wyrm-launched", "wyrm-thermal-lift", "wyrm-dismounted"):
+                wait_for(rider, f"ReedTest {marker}", timeout=60)
+
+        # Linux SDL3 writes interleaved float32. Compare successive increments with
+        # signal energy to distinguish the reed rustle from the deeper ridge wind.
+        brightness = []
+        with output.open("rb") as stream:
+            while block := stream.read(rate * channels * 4):
+                samples = array("f", block)[::channels]
+                if len(samples) < rate:
+                    break
+                assert max(map(abs, samples)) < 1, "Clipped wind mix"
+                energy = sum(x * x for x in samples)
+                if energy / rate > 1e-6:
+                    brightness.append(sum((a - b) ** 2 for a, b in zip(samples, samples[1:])) / energy)
+        assert len(brightness) >= 6, "Missing or silent wind mix"
+        lowest = brightness.index(min(brightness))
+        assert 0 < lowest < len(brightness) - 1
+        assert min(max(brightness[:lowest]), max(brightness[lowest + 1:])) > 3 * brightness[lowest], (
+            "Expected the meadow rustle to give way to low wind, then return after descent"
+        )
+
+
 def main():
     suites = {
         "persistence": test_persistence,
@@ -742,6 +782,7 @@ def main():
     requested = sys.argv[1:] or list(suites)
     # Opt in separately on hosts with a Vulkan-capable GPU.
     suites["dual_render"] = test_dual_render
+    suites["wind_audio"] = test_wind_audio
     unknown = [name for name in requested if name not in suites]
     if unknown:
         raise SystemExit(

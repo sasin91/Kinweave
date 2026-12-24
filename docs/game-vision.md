@@ -39,6 +39,12 @@ Imagine the first frost in Reedwake. Gatherers spread rush mats on slippery path
 - **Freedom.** The same skill might help a companion find a crossing or dodge danger. Specializations should grow from shared experiences. Leave room to change direction.
 - **Welcome.** Make cooperation an invitation. Give solo players room to explore and returning players a place to land, with no streaks or expiring obligations.
 
-Start with wet clay, silver grass, braided fibres and silhouettes readable at a distance. Let sound carry beyond the camera.
+Start with wet clay, silver grass, braided fibres and silhouettes readable at a distance.
+
+## What home sounds like
+
+Reedwake children say the wind went looking for the sun one winter and came back with a little of the dark caught in its throat. You can still hear it on the north ridge. Down by the river the reeds comb it out again.
+
+Let a player recognise the journey home by ear. A hollow wind crosses the exposed hills. The first sound of shelter is the dry rustle of stems. Keep space for a companion’s small, familiar gesture. In [The Third Share](first-hunt.md), two knocks on stone become a private invitation between friends. If we score that scene, let the wind have the climb and save the music for the moment the wing closes.
 
 The [first playtest](playtest.md) asks two questions. Does anyone change a pass for a creature? Do they keep tossing the [woven ball](game-design.md) after the creatures have learned everything it can teach?

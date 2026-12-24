@@ -1,5 +1,6 @@
 #include "ReedClearing.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -7,16 +8,33 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/PostProcessVolume.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/App.h"
 #include "ReedMat.h"
 #include "ReedShapes.h"
+#include "Sound/SoundWave.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
+TAutoConsoleVariable<float> WindVolume(TEXT("kinweave.WindVolume"), 1.f,
+    TEXT("Local wind ambience level, from 0 (silent) to 1 (default)."));
+
+float ExposureAt(const FVector& Location)
+{
+    // The fjord stays exposed even down at the water. A rider can also climb above the trees.
+    const double North = FMath::SmoothStep(1700., 3300., -Location.Y);
+    const double Height = FMath::SmoothStep(220., 1250., Location.Z);
+    return static_cast<float>(FMath::Max(North, Height));
+}
+
 struct FRuneStoneDef
 {
     FVector Location;
@@ -40,6 +58,21 @@ AReedClearing::AReedClearing()
     bAlwaysRelevant = true;
     PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Clearing")));
+
+    static ConstructorHelpers::FObjectFinder<USoundWave> Breeze(TEXT("/Game/Audio/SW_Breeze.SW_Breeze"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> Icewind(TEXT("/Game/Audio/SW_Icewind.SW_Icewind"));
+    MeadowBreeze = CreateDefaultSubobject<UAudioComponent>(TEXT("MeadowBreeze"));
+    RidgeWind = CreateDefaultSubobject<UAudioComponent>(TEXT("RidgeWind"));
+    for (UAudioComponent* Layer : {MeadowBreeze.Get(), RidgeWind.Get()})
+    {
+        Layer->SetupAttachment(RootComponent);
+        Layer->bAutoActivate = false;
+        Layer->bAllowSpatialization = false;
+        Layer->bStopWhenOwnerDestroyed = true;
+    }
+    MeadowBreeze->SetSound(Breeze.Object);
+    RidgeWind->SetSound(Icewind.Object);
+
     UBoxComponent* Ground = CreateDefaultSubobject<UBoxComponent>(TEXT("Ground"));
     Ground->SetupAttachment(RootComponent);
     Ground->InitBoxExtent(FVector(8500, 8500, 25));
@@ -185,6 +218,13 @@ EReedSurface AReedClearing::SurfaceAt(UWorld* World, const FVector& Location)
 void AReedClearing::BeginPlay()
 {
     Super::BeginPlay();
+    if (GetNetMode() != NM_DedicatedServer && GetWorld()->AllowAudioPlayback() && GetWorld()->GetAudioDeviceRaw())
+    {
+        bPlayingWind = true;
+        UpdateWindAudio(0.f);
+        MeadowBreeze->FadeIn(1.5f);
+        RidgeWind->FadeIn(1.5f);
+    }
     if (GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
     {
         return;
@@ -659,9 +699,37 @@ void AReedClearing::BeginPlay()
     }
 }
 
+void AReedClearing::UpdateWindAudio(float DeltaSeconds)
+{
+    // One stereo mix per world. Local partners share the output, remote riders have their own.
+    float TotalExposure = 0.f;
+    int32 Listeners = 0;
+    for (const ULocalPlayer* Local : GetGameInstance()->GetLocalPlayers())
+    {
+        const APlayerController* Controller = Local->GetPlayerController(GetWorld());
+        if (const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr)
+        {
+            TotalExposure += ExposureAt(Pawn->GetActorLocation());
+            ++Listeners;
+        }
+    }
+    const float Target = Listeners ? TotalExposure / Listeners : WindExposure;
+    WindExposure = FMath::FInterpTo(WindExposure, Target, DeltaSeconds, 1.6f);
+    const float Volume = FMath::Clamp(WindVolume.GetValueOnGameThread(), 0.f, 1.f);
+    // Equal-power crossfade. The two SoundWaves keep their place through silent stretches.
+    const float Angle = WindExposure * HALF_PI;
+    const float BreezeGain = Volume * .52f * FMath::Max(0.f, FMath::Cos(Angle));
+    const float RidgeGain = Volume * .64f * FMath::Sin(Angle);
+    if (!FMath::IsNearlyEqual(MeadowBreeze->VolumeMultiplier, BreezeGain))
+        MeadowBreeze->SetVolumeMultiplier(BreezeGain);
+    if (!FMath::IsNearlyEqual(RidgeWind->VolumeMultiplier, RidgeGain))
+        RidgeWind->SetVolumeMultiplier(RidgeGain);
+}
+
 void AReedClearing::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (bPlayingWind) UpdateWindAudio(DeltaSeconds);
     if (GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
     {
         return;

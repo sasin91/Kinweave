@@ -23,6 +23,14 @@ Press Interact (`E` / `U` / `A`/Cross) within 210 cm of the loose ball to offer 
 
 The launchers bind locally. Set `REEDWAKE_PORT` for Unreal (default 7777) and `KINWEAVE_PORT` for Rust (8787). `tools/reedwake offline` runs one local player without saving. The underlying flags are `-KinweaveDualWindow` (default for `local`), `-KinweaveSplitScreen` (`--split`), `-KinweaveSplitHorizontal` (`--horizontal`) and `-KinweaveGamepadP2` (`--gamepad-p2`). Run [the automated checks](verification.md) with `python3 tools/verify-unreal.py` (covers `persistence`, `split`, `dual`, `latency`, `pip_tap`, `clearing_m3`, `current_m4`, `windriding`, `locomotion_m6` and `basket_m7`).
 
+### Wind ambience
+
+Run `tools/reedwake offline` and walk north from the blue pennant up to the cliff. The reeds give way to a cold whistle. Flying above the trees brings it in too. Use `kinweave.WindVolume 0.5` in the Unreal console for half volume, `0` for silence and `1` for the default.
+
+[ReedClearing](../game/Source/Kinweave/ReedClearing.cpp) blends two stereo loops by altitude and distance north. Both local windows share one mix averaged across their pawns. A network client hears its own surroundings. Dedicated servers play no ambience.
+
+The original Sound wind recordings were filtered, levelled and crossfaded over three seconds at each seam. The edited 48 kHz WAVs in [ArtSource/Audio](../game/ArtSource/Audio) correspond to the [SoundWaves](../game/Content/Audio). For replacements, reimport in Unreal with Looping enabled and Virtualization Mode set to Play When Silent. Run the [audio check](verification.md#wind-audio) after edits.
+
 ### If both worlds are black behind the HUD
 
 Rebuild and relaunch after changing lighting or distance field settings. Reedwake uses manual exposure with physical camera exposure disabled for its low-intensity sun. Software Lumen needs `r.GenerateMeshDistanceFields=True`. The secondary LDR render target uses display gamma 2.2. Run the [Vulkan check](verification.md#dual-window-rendering) to inspect both views.
