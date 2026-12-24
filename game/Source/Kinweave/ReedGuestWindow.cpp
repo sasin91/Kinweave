@@ -23,8 +23,6 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/SWindow.h"
 
-namespace
-{
 class SReedGuestViewport : public SLeafWidget
 {
 public:
@@ -105,12 +103,20 @@ public:
     {
         if (InKeyEvent.GetKey() == EKeys::Escape && !InKeyEvent.IsRepeat())
         {
-            bMouseCaptured = false;
-            if (APlayerController* PC = GuestController.Get())
+            if (AReedGameMode* Mode = GameMode.Get())
             {
-                PC->FlushPressedKeys();
+                Mode->HandleEscape(2);
+                if (Mode->IsGameMenuVisible(2))
+                {
+                    ReleaseCaptureAndFlush();
+                    return FReply::Handled().ReleaseMouseCapture().ReleaseMouseLock();
+                }
             }
-            return FReply::Handled().ReleaseMouseCapture().ReleaseMouseLock();
+            return FReply::Handled();
+        }
+        if (AReedGameMode* Mode = GameMode.Get(); Mode && Mode->IsGameMenuVisible(2))
+        {
+            return FReply::Handled();
         }
         const EInputEvent Event = InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed;
         DispatchKey(InKeyEvent.GetKey(), Event, InKeyEvent.GetEventTimestamp());
@@ -119,12 +125,20 @@ public:
 
     virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
     {
+        if (AReedGameMode* Mode = GameMode.Get(); Mode && Mode->IsGameMenuVisible(2))
+        {
+            return FReply::Handled();
+        }
         DispatchKey(InKeyEvent.GetKey(), IE_Released, InKeyEvent.GetEventTimestamp());
         return FReply::Handled();
     }
 
     virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
     {
+        if (AReedGameMode* Mode = GameMode.Get(); Mode && Mode->IsGameMenuVisible(2))
+        {
+            return FReply::Handled();
+        }
         if (!bMouseCaptured)
         {
             bMouseCaptured = true;
@@ -136,6 +150,15 @@ public:
         }
         DispatchKey(MouseEvent.GetEffectingButton(), IE_Pressed, MouseEvent.GetEventTimestamp());
         return FReply::Handled();
+    }
+
+    void ReleaseCaptureAndFlush()
+    {
+        bMouseCaptured = false;
+        if (APlayerController* PC = GuestController.Get())
+        {
+            PC->FlushPressedKeys();
+        }
     }
 
     virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
@@ -255,7 +278,6 @@ private:
     mutable FIntPoint LastSize;
     bool bMouseCaptured = false;
 };
-}
 
 void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
 {
@@ -292,7 +314,7 @@ void UReedGuestWindow::Open(UWorld* World, AReedPlayer* GuestPlayer)
             SNew(SOverlay)
             + SOverlay::Slot()
             [
-                SNew(SReedGuestViewport)
+                SAssignNew(GuestViewport, SReedGuestViewport)
                 .Target(RenderTarget)
                 .MainViewport(World->GetGameViewport())
                 .GuestController(GuestPlayer->GetController<APlayerController>())
@@ -337,6 +359,45 @@ void UReedGuestWindow::SetCharacterPaneVisible(bool bVisible)
     }
 }
 
+void UReedGuestWindow::SetMenuCallbacks(const FReedMenuCallbacks& InCallbacks)
+{
+    if (OverlayWidget.IsValid())
+    {
+        OverlayWidget->SetMenuCallbacks(InCallbacks);
+    }
+}
+
+void UReedGuestWindow::SetMenuOptions(const FReedMenuOptions& InOptions)
+{
+    if (OverlayWidget.IsValid())
+    {
+        OverlayWidget->SetMenuOptions(InOptions);
+    }
+}
+
+void UReedGuestWindow::SetGameMenuVisible(bool bVisible)
+{
+    if (GuestViewport.IsValid())
+    {
+        if (bVisible)
+        {
+            GuestViewport->ReleaseCaptureAndFlush();
+        }
+        if (FSlateApplication::IsInitialized())
+        {
+            if (bVisible)
+            {
+                FSlateApplication::Get().ReleaseAllPointerCapture();
+            }
+            FSlateApplication::Get().SetKeyboardFocus(GuestViewport, EFocusCause::SetDirectly);
+        }
+    }
+    if (OverlayWidget.IsValid())
+    {
+        OverlayWidget->SetGameMenuVisible(bVisible);
+    }
+}
+
 void UReedGuestWindow::UpdateHud(const FReedHudState& State)
 {
     if (OverlayWidget.IsValid())
@@ -362,6 +423,7 @@ void UReedGuestWindow::Close()
     bIsClosing = true;
 
     OverlayWidget.Reset();
+    GuestViewport.Reset();
     if (GuestSlateWindow.IsValid())
     {
         TSharedPtr<SWindow> WindowToClose = MoveTemp(GuestSlateWindow);

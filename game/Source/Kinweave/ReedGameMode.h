@@ -8,6 +8,7 @@ class AReedBall;
 class AReedCreature;
 class AReedForage;
 class AReedMat;
+class AReedPlayer;
 class AReedWyrm;
 class SReedControlsOverlay;
 class UReedBridge;
@@ -35,11 +36,17 @@ public:
     void SyncCreatureMemories();
     void ToggleControlsOverlay();
     void ToggleCharacterPane(int32 Slot);
+    void HandleEscape(int32 Slot);
+    void SetGameMenuVisible(int32 Slot, bool bVisible);
+    bool IsGameMenuVisible(int32 Slot) const;
     void UpdateHud(int32 Slot, const FReedHudState& State);
     void UpdateFlightOverlay(int32 Slot, bool bMounted, float Vigor, bool bTailwind);
 
 private:
     bool RouteSplitScreenKey(FInputKeyEventArgs& EventArgs);
+    void BindOverlayCallbacks(int32 Slot, const TSharedRef<SReedControlsOverlay>& Overlay);
+    void RefreshMenuOptions(int32 Slot);
+    AReedPlayer* GetPlayerForSlot(int32 Slot) const;
     UPROPERTY()
     TObjectPtr<UReedBridge> Bridge;
 
@@ -68,5 +75,6 @@ private:
     TSharedPtr<SReedControlsOverlay> SlotOverlays[2];
     bool bOverlayVisible = true;
     bool bCharacterPaneVisible[2] = { false, false };
+    bool bGameMenuVisible[2] = { false, false };
     bool bSplitScreenMode = false;
 };

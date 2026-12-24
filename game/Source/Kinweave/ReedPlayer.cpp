@@ -12,11 +12,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -438,6 +440,43 @@ void AReedPlayer::EnsureClientOverlay()
         ClientOverlay = SNew(SReedControlsOverlay).PlayerSlot(Slot == 2 ? 2 : 1);
         ClientOverlay->SetChromeVisible(bClientOverlayVisible);
         ClientOverlay->SetCharacterPaneVisible(bClientCharacterPaneVisible);
+        FReedMenuCallbacks Callbacks;
+        Callbacks.OnResume = [this]() { SetClientGameMenuVisible(false); };
+        Callbacks.OnOpenCharacterPane = [this]()
+        {
+            SetClientGameMenuVisible(false);
+            bClientCharacterPaneVisible = true;
+            if (ClientOverlay.IsValid()) ClientOverlay->SetCharacterPaneVisible(true);
+        };
+        Callbacks.OnToggleHudChrome = [this]()
+        {
+            ToggleControlsOverlay();
+            RefreshClientMenuOptions();
+        };
+        Callbacks.OnMouseSensitivityChanged = [this](float Value) { SetMouseSensitivity(Value); };
+        Callbacks.OnInvertLookYChanged = [this](bool bInvert) { SetInvertLookY(bInvert); };
+        Callbacks.OnToggleWindowMode = [this]()
+        {
+            if (UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+            {
+                const bool bIsFull = Settings->GetFullscreenMode() != EWindowMode::Windowed;
+                Settings->SetFullscreenMode(bIsFull ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
+                Settings->ApplyResolutionSettings(false);
+                Settings->SaveSettings();
+            }
+            RefreshClientMenuOptions();
+        };
+        Callbacks.OnReturnToClearing = [this]()
+        {
+            SetClientGameMenuVisible(false);
+            ReturnToClearing();
+        };
+        Callbacks.OnExitGame = [this]()
+        {
+            UKismetSystemLibrary::QuitGame(GetWorld(), GetController<APlayerController>(), EQuitPreference::Quit, false);
+        };
+        ClientOverlay->SetMenuCallbacks(Callbacks);
+        RefreshClientMenuOptions();
         Viewport->AddViewportWidgetForPlayer(LP, ClientOverlay.ToSharedRef(), 10);
         bHasFlightOverlayState = false;
     }
@@ -463,29 +502,84 @@ void AReedPlayer::ToggleCharacterPane()
     }
 }
 
-void AReedPlayer::ReleaseMouseCursor()
+void AReedPlayer::RefreshClientMenuOptions()
+{
+    if (!ClientOverlay.IsValid()) return;
+    FReedMenuOptions Opts;
+    Opts.MouseSensitivity = MouseSensitivity;
+    Opts.bInvertLookY = bInvertLookY;
+    Opts.bShowHudChrome = bClientOverlayVisible;
+    if (const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+    {
+        Opts.bFullscreen = Settings->GetFullscreenMode() != EWindowMode::Windowed;
+    }
+    ClientOverlay->SetMenuOptions(Opts);
+}
+
+void AReedPlayer::SetClientGameMenuVisible(bool bVisible)
 {
     if (GetNetMode() != NM_Client || !IsLocallyControlled()) return;
-    if (FSlateApplication::IsInitialized())
+    bGameMenuOpen = bVisible;
+    if (ClientOverlay.IsValid())
     {
-        FSlateApplication& Slate = FSlateApplication::Get();
-        Slate.ReleaseAllPointerCapture();
-        if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+        if (bVisible) RefreshClientMenuOptions();
+        ClientOverlay->SetGameMenuVisible(bVisible);
+    }
+    UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+    APlayerController* PC = GetController<APlayerController>();
+    if (bVisible)
+    {
+        if (FSlateApplication::IsInitialized())
         {
-            if (TSharedPtr<SWindow> Win = Viewport->GetWindow(); Win.IsValid())
+            FSlateApplication& Slate = FSlateApplication::Get();
+            Slate.ReleaseAllPointerCapture();
+            if (Viewport)
             {
-                if (TSharedPtr<GenericApplication> App = Slate.GetPlatformApplication(); App.IsValid())
+                if (TSharedPtr<SWindow> Win = Viewport->GetWindow(); Win.IsValid())
                 {
-                    App->SetHighPrecisionMouseMode(false, Win->GetNativeWindow());
+                    if (TSharedPtr<GenericApplication> App = Slate.GetPlatformApplication(); App.IsValid())
+                    {
+                        App->SetHighPrecisionMouseMode(false, Win->GetNativeWindow());
+                    }
                 }
             }
         }
+        if (PC)
+        {
+            PC->FlushPressedKeys();
+            PC->SetShowMouseCursor(true);
+            FInputModeGameAndUI Mode;
+            Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+            Mode.SetHideCursorDuringCapture(false);
+            PC->SetInputMode(Mode);
+        }
     }
-    if (APlayerController* PC = GetController<APlayerController>())
+    else
     {
-        PC->SetShowMouseCursor(true);
-        PC->FlushPressedKeys();
+        if (Viewport)
+        {
+            Viewport->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+            Viewport->SetMouseLockMode(EMouseLockMode::LockOnCapture);
+            Viewport->SetHideCursorDuringCapture(true);
+        }
+        if (PC)
+        {
+            PC->SetShowMouseCursor(false);
+            PC->SetInputMode(FInputModeGameOnly());
+        }
     }
+}
+
+void AReedPlayer::HandleEscape()
+{
+    if (GetNetMode() != NM_Client || !IsLocallyControlled()) return;
+    if (bClientCharacterPaneVisible)
+    {
+        bClientCharacterPaneVisible = false;
+        if (ClientOverlay.IsValid()) ClientOverlay->SetCharacterPaneVisible(false);
+        return;
+    }
+    SetClientGameMenuVisible(!bGameMenuOpen);
 }
 
 void AReedPlayer::UnPossessed()
@@ -586,20 +680,28 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
         Input->BindKey(EKeys::SpaceBar, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
         Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
         Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
-        Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::AddControllerYawInput);
+        Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::TurnRight);
         Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
         if (GetNetMode() == NM_Client)
         {
             Input->BindKey(EKeys::F1, IE_Pressed, this, &AReedPlayer::ToggleControlsOverlay);
             Input->BindKey(EKeys::Tab, IE_Pressed, this, &AReedPlayer::ToggleCharacterPane);
-            Input->BindKey(EKeys::Escape, IE_Pressed, this, &AReedPlayer::ReleaseMouseCursor);
+            Input->BindKey(EKeys::Escape, IE_Pressed, this, &AReedPlayer::HandleEscape);
         }
     }
 }
 
+void AReedPlayer::TurnRight(float Value)
+{
+    if (bGameMenuOpen) return;
+    AddControllerYawInput(Value * MouseSensitivity);
+}
+
 void AReedPlayer::LookUp(float Value)
 {
-    AddControllerPitchInput(GetDefault<UInputSettings>()->bEnableLegacyInputScales ? -Value : Value);
+    if (bGameMenuOpen) return;
+    const float Sign = (GetDefault<UInputSettings>()->bEnableLegacyInputScales ? -1.f : 1.f) * (bInvertLookY ? -1.f : 1.f);
+    AddControllerPitchInput(Value * MouseSensitivity * Sign);
 }
 
 void AReedPlayer::Tick(float DeltaSeconds)
@@ -812,7 +914,7 @@ void AReedPlayer::Tick(float DeltaSeconds)
     UpdateFlightOverlay(DeltaSeconds);
 
     APlayerController* PC = GetController<APlayerController>();
-    if (!PC || !PC->IsLocalController()) return;
+    if (!PC || !PC->IsLocalController() || bGameMenuOpen) return;
 
     auto ApplyDeadzone = [](float Value)
     {
@@ -851,7 +953,7 @@ void AReedPlayer::Tick(float DeltaSeconds)
     }
     YawInput = FMath::Clamp(YawInput, -1.f, 1.f);
     PitchInput = FMath::Clamp(PitchInput, -1.f, 1.f);
-    if (YawInput != 0.f) AddControllerYawInput(YawInput * (130.f / Scale) * DeltaSeconds);
+    if (YawInput != 0.f) AddControllerYawInput(YawInput * (130.f * MouseSensitivity / Scale) * DeltaSeconds);
     if (PitchInput != 0.f) LookUp(PitchInput * (85.f / Scale) * DeltaSeconds);
 
 #if WITH_EDITOR
@@ -899,16 +1001,42 @@ void AReedPlayer::Tick(float DeltaSeconds)
 #endif
 }
 
-void AReedPlayer::Interact() { ServerPlay(EReedIntent::Interact); }
-void AReedPlayer::Retrieve() { ServerPlay(EReedIntent::Retrieve); }
-void AReedPlayer::ThrowBall() { ServerPlay(EReedIntent::Throw); }
-void AReedPlayer::Kick() { ServerPlay(EReedIntent::Kick); }
-void AReedPlayer::ToggleMat() { ServerPlay(EReedIntent::Mat); }
-void AReedPlayer::ToggleMount() { ServerPlay(EReedIntent::Mount); }
-void AReedPlayer::Dismount() { ServerPlay(EReedIntent::Dismount); }
+void AReedPlayer::Interact() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Interact); }
+void AReedPlayer::Retrieve() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Retrieve); }
+void AReedPlayer::ThrowBall() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Throw); }
+void AReedPlayer::Kick() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Kick); }
+void AReedPlayer::ToggleMat() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Mat); }
+void AReedPlayer::ToggleMount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Mount); }
+void AReedPlayer::Dismount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Dismount); }
+void AReedPlayer::ReturnToClearing() { ServerReturnToClearing(); }
+
+void AReedPlayer::ServerReturnToClearing_Implementation()
+{
+    UWorld* World = GetWorld();
+    if (!World || (Slot != 1 && Slot != 2)) return;
+    const double Now = World->GetTimeSeconds();
+    if (Now < NextReturnAt) return;
+    NextReturnAt = Now + 0.5;
+
+    if (MountedWyrm)
+    {
+        DismountWyrm();
+    }
+    if (UCharacterMovementComponent* Move = GetCharacterMovement())
+    {
+        Move->StopMovementImmediately();
+        Move->SetMovementMode(MOVE_Walking);
+    }
+    const double Side = Slot == 2 ? 1.0 : -1.0;
+    const FVector SpawnLoc(Side * 132.0, Side * 120.0, 100.0);
+    const FRotator SpawnRot(0.0, Slot == 2 ? 180.0 : 0.0, 0.0);
+    SetActorLocationAndRotation(SpawnLoc, SpawnRot, false, nullptr, ETeleportType::TeleportPhysics);
+    ForceNetUpdate();
+}
 
 void AReedPlayer::JumpOrWingbeatPressed()
 {
+    if (bGameMenuOpen) return;
     if (MountedWyrm)
     {
         Wingbeat();
@@ -929,6 +1057,7 @@ void AReedPlayer::JumpOrWingbeatReleased()
 
 void AReedPlayer::KickOrGustSurge()
 {
+    if (bGameMenuOpen) return;
     if (MountedWyrm)
     {
         GustSurge();
@@ -941,6 +1070,7 @@ void AReedPlayer::KickOrGustSurge()
 
 void AReedPlayer::ThrowOrGustSurge()
 {
+    if (bGameMenuOpen) return;
     if (MountedWyrm)
     {
         GustSurge();
@@ -953,7 +1083,7 @@ void AReedPlayer::ThrowOrGustSurge()
 
 void AReedPlayer::Wingbeat()
 {
-    if (!MountedWyrm) return;
+    if (bGameMenuOpen || !MountedWyrm) return;
     if (GetNetMode() == NM_Client && IsLocallyControlled())
     {
         ApplyFlightAction(EReedFlightAction::Wingbeat);
@@ -963,7 +1093,7 @@ void AReedPlayer::Wingbeat()
 
 void AReedPlayer::GustSurge()
 {
-    if (!MountedWyrm) return;
+    if (bGameMenuOpen || !MountedWyrm) return;
     if (GetNetMode() == NM_Client && IsLocallyControlled())
     {
         ApplyFlightAction(EReedFlightAction::GustSurge);

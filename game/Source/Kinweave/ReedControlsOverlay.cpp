@@ -1,9 +1,11 @@
 #include "ReedControlsOverlay.h"
 
 #include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -52,6 +54,18 @@ namespace ReedHudPalette
     const FLinearColor SpeedNormalFill(0.72f, 0.84f, 0.95f, 0.84f);
     const FLinearColor SpeedTailwindFill(0.56f, 0.86f, 1.0f, 1.0f);
 
+    const FLinearColor MenuScrimFill(0.02f, 0.03f, 0.05f, 0.44f);
+    const FLinearColor MenuCardFill(0.06f, 0.08f, 0.12f, 0.68f);
+    const FLinearColor MenuCardFallbackFill(0.06f, 0.08f, 0.12f, 0.90f);
+    const FLinearColor MenuBtnNormalFill(1.0f, 1.0f, 1.0f, 0.06f);
+    const FLinearColor MenuBtnHoveredFill(1.0f, 1.0f, 1.0f, 0.14f);
+    const FLinearColor MenuBtnPressedFill(1.0f, 1.0f, 1.0f, 0.20f);
+    const FLinearColor MenuBtnRim(1.0f, 1.0f, 1.0f, 0.18f);
+    const FLinearColor MenuAccentNormalFill(0.96f, 0.78f, 0.42f, 0.18f);
+    const FLinearColor MenuAccentHoveredFill(0.96f, 0.78f, 0.42f, 0.28f);
+    const FLinearColor MenuAccentPressedFill(0.96f, 0.78f, 0.42f, 0.36f);
+    const FLinearColor MenuAccentRim(0.96f, 0.78f, 0.42f, 0.62f);
+
     const TCHAR* TrackerLabels[5] = {
         TEXT("Play with companion"),
         TEXT("Lay a rush mat on wet clay"),
@@ -68,6 +82,15 @@ SReedControlsOverlay::SReedControlsOverlay()
     , GlassPillFallbackBrush(ReedHudPalette::GlassFallbackFill, 8.f, ReedHudPalette::RimHairline, 1.f)
     , FlightBarBrush(ReedHudPalette::GlassFill, 12.f, ReedHudPalette::RimHairline, 1.f)
     , FlightBarFallbackBrush(ReedHudPalette::GlassFallbackFill, 12.f, ReedHudPalette::RimHairline, 1.f)
+    , MenuCardBrush(ReedHudPalette::MenuCardFill, 12.f, ReedHudPalette::RimHairline, 1.f)
+    , MenuCardFallbackBrush(ReedHudPalette::MenuCardFallbackFill, 12.f, ReedHudPalette::RimHairline, 1.f)
+    , MenuScrimBrush(ReedHudPalette::MenuScrimFill, 0.f)
+    , MenuButtonNormalBrush(ReedHudPalette::MenuBtnNormalFill, 7.f, ReedHudPalette::MenuBtnRim, 1.f)
+    , MenuButtonHoveredBrush(ReedHudPalette::MenuBtnHoveredFill, 7.f, ReedHudPalette::RimHairline, 1.f)
+    , MenuButtonPressedBrush(ReedHudPalette::MenuBtnPressedFill, 7.f, ReedHudPalette::AccentGold, 1.f)
+    , MenuAccentNormalBrush(ReedHudPalette::MenuAccentNormalFill, 7.f, ReedHudPalette::MenuAccentRim, 1.f)
+    , MenuAccentHoveredBrush(ReedHudPalette::MenuAccentHoveredFill, 7.f, ReedHudPalette::AccentGold, 1.2f)
+    , MenuAccentPressedBrush(ReedHudPalette::MenuAccentPressedFill, 7.f, ReedHudPalette::AccentGold, 1.2f)
     , SheenBrush(ReedHudPalette::TopSheen, 1.f)
     , DividerBrush(ReedHudPalette::Divider, 0.5f)
     , KeycapBrush(ReedHudPalette::KeycapFill, 4.f, ReedHudPalette::KeycapRim, 1.f)
@@ -84,6 +107,26 @@ SReedControlsOverlay::SReedControlsOverlay()
     , SpeedTrackBrush(ReedHudPalette::TrackFill, 3.f, ReedHudPalette::TrackRim, 1.f)
     , SpeedFillBrush(FLinearColor::White, 2.f)
 {
+    MenuButtonStyle
+        .SetNormal(MenuButtonNormalBrush)
+        .SetHovered(MenuButtonHoveredBrush)
+        .SetPressed(MenuButtonPressedBrush)
+        .SetNormalPadding(FMargin(12.f, 7.f))
+        .SetPressedPadding(FMargin(12.f, 8.f, 12.f, 6.f));
+
+    MenuButtonAccentStyle
+        .SetNormal(MenuAccentNormalBrush)
+        .SetHovered(MenuAccentHoveredBrush)
+        .SetPressed(MenuAccentPressedBrush)
+        .SetNormalPadding(FMargin(12.f, 7.f))
+        .SetPressedPadding(FMargin(12.f, 8.f, 12.f, 6.f));
+
+    MenuSmallButtonStyle
+        .SetNormal(MenuButtonNormalBrush)
+        .SetHovered(MenuButtonHoveredBrush)
+        .SetPressed(MenuButtonPressedBrush)
+        .SetNormalPadding(FMargin(8.f, 4.f))
+        .SetPressedPadding(FMargin(8.f, 5.f, 8.f, 3.f));
 }
 
 void SReedControlsOverlay::Construct(const FArguments& InArgs)
@@ -94,7 +137,7 @@ void SReedControlsOverlay::Construct(const FArguments& InArgs)
     ChildSlot
     [
         SNew(SOverlay)
-        .Visibility(EVisibility::HitTestInvisible)
+        .Visibility(EVisibility::SelfHitTestInvisible)
 
         // 1. Top-Left: compact controls chrome
         + SOverlay::Slot()
@@ -147,10 +190,27 @@ void SReedControlsOverlay::Construct(const FArguments& InArgs)
                 BuildFlightBar()
             ]
         ]
+
+        // 5. Centered WoW-style Esc Game Menu with frosted glass & scrim
+        + SOverlay::Slot()
+        .HAlign(HAlign_Fill)
+        .VAlign(VAlign_Fill)
+        [
+            SAssignNew(GameMenuScrimWidget, SBorder)
+            .BorderImage(&MenuScrimBrush)
+            .Padding(0.f)
+            .HAlign(HAlign_Center)
+            .VAlign(VAlign_Center)
+            .Visibility(EVisibility::Collapsed)
+            [
+                BuildGameMenu()
+            ]
+        ]
     ];
 
-    SetVisibility(EVisibility::HitTestInvisible);
+    SetVisibility(EVisibility::SelfHitTestInvisible);
     UpdateHud(CachedState);
+    UpdateGameMenu();
 }
 
 TSharedRef<SWidget> SReedControlsOverlay::MakeGlassCard(
@@ -159,23 +219,25 @@ TSharedRef<SWidget> SReedControlsOverlay::MakeGlassCard(
     const FSlateBrush* FallbackBrush,
     const FVector4& CornerRadius,
     float BlurStrength,
-    const FMargin& InnerPadding) const
+    const FMargin& InnerPadding,
+    bool bInteractive) const
 {
+    const EVisibility ContainerVis = bInteractive ? EVisibility::SelfHitTestInvisible : EVisibility::HitTestInvisible;
     return SNew(SBackgroundBlur)
         .BlurStrength(BlurStrength)
         .bApplyAlphaToBlur(true)
         .CornerRadius(CornerRadius)
         .LowQualityFallbackBrush(FallbackBrush)
         .Padding(0.f)
-        .Visibility(EVisibility::HitTestInvisible)
+        .Visibility(ContainerVis)
         [
             SNew(SBorder)
             .BorderImage(OuterBrush)
             .Padding(0.f)
-            .Visibility(EVisibility::HitTestInvisible)
+            .Visibility(ContainerVis)
             [
                 SNew(SOverlay)
-                .Visibility(EVisibility::HitTestInvisible)
+                .Visibility(ContainerVis)
                 + SOverlay::Slot()
                 .Padding(InnerPadding)
                 [
@@ -877,6 +939,7 @@ void SReedControlsOverlay::SetPlayerSlot(int32 InPlayerSlot, bool bUseSplitScree
     UpdateControlsChrome();
     UpdateCharacterPane();
     UpdateFlightBar();
+    UpdateGameMenu();
 }
 
 void SReedControlsOverlay::UpdateHud(const FReedHudState& State)
@@ -886,6 +949,417 @@ void SReedControlsOverlay::UpdateHud(const FReedHudState& State)
     UpdateTrackerChrome();
     UpdateCharacterPane();
     UpdateFlightBar();
+}
+
+void SReedControlsOverlay::SetMenuCallbacks(const FReedMenuCallbacks& InCallbacks)
+{
+    MenuCallbacks = InCallbacks;
+}
+
+void SReedControlsOverlay::SetMenuOptions(const FReedMenuOptions& InOptions)
+{
+    CachedMenuOptions = InOptions;
+    UpdateGameMenu();
+}
+
+void SReedControlsOverlay::SetGameMenuVisible(bool bVisible)
+{
+    bGameMenuVisible = bVisible;
+    if (bGameMenuVisible)
+    {
+        SetMenuPage(EMenuPage::Main);
+        UpdateGameMenu();
+    }
+    if (GameMenuScrimWidget.IsValid())
+    {
+        GameMenuScrimWidget->SetVisibility(bGameMenuVisible ? EVisibility::Visible : EVisibility::Collapsed);
+    }
+}
+
+void SReedControlsOverlay::SetMenuPage(EMenuPage Page)
+{
+    MenuPage = Page;
+    if (GameMenuSwitcher.IsValid())
+    {
+        GameMenuSwitcher->SetActiveWidgetIndex(static_cast<int32>(Page));
+    }
+}
+
+TSharedRef<SWidget> SReedControlsOverlay::MakeMenuButton(
+    const FString& Label,
+    const FButtonStyle* Style,
+    TFunction<void()> OnClicked,
+    TSharedPtr<STextBlock>* OutLabel)
+{
+    TSharedPtr<STextBlock> LabelWidget;
+    TSharedRef<SWidget> Button = SNew(SButton)
+        .ButtonStyle(Style)
+        .IsFocusable(false)
+        .HAlign(HAlign_Center)
+        .VAlign(VAlign_Center)
+        .OnClicked_Lambda([OnClicked]()
+        {
+            if (OnClicked) OnClicked();
+            return FReply::Handled();
+        })
+        [
+            SAssignNew(LabelWidget, STextBlock)
+            .Text(FText::FromString(Label))
+            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10))
+            .ColorAndOpacity(ReedHudPalette::CreamText)
+        ];
+    if (OutLabel)
+    {
+        *OutLabel = LabelWidget;
+    }
+    return Button;
+}
+
+TSharedRef<SWidget> SReedControlsOverlay::BuildGameMenu()
+{
+    TSharedRef<SWidget> Content = SNew(SBox)
+        .WidthOverride(320.f)
+        [
+            SAssignNew(GameMenuSwitcher, SWidgetSwitcher)
+            .WidgetIndex(0)
+            + SWidgetSwitcher::Slot()
+            [
+                BuildGameMenuMainPage()
+            ]
+            + SWidgetSwitcher::Slot()
+            [
+                BuildGameMenuOptionsPage()
+            ]
+            + SWidgetSwitcher::Slot()
+            [
+                BuildGameMenuControlsPage()
+            ]
+        ];
+
+    return MakeGlassCard(
+        Content,
+        &MenuCardBrush,
+        &MenuCardFallbackBrush,
+        FVector4(12.f, 12.f, 12.f, 12.f),
+        8.f,
+        FMargin(18.f, 16.f),
+        true);
+}
+
+TSharedRef<SWidget> SReedControlsOverlay::BuildGameMenuMainPage()
+{
+    return SNew(SVerticalBox)
+        + SVerticalBox::Slot()
+        .AutoHeight()
+        .HAlign(HAlign_Center)
+        .Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            SNew(STextBlock)
+            .Text(FText::FromString(TEXT("GAME MENU")))
+            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 11))
+            .ColorAndOpacity(ReedHudPalette::AccentGold)
+        ]
+        + SVerticalBox::Slot()
+        .AutoHeight()
+        .Padding(FMargin(0.f, 0.f, 0.f, 12.f))
+        [
+            SNew(SBox).HeightOverride(1.f)
+            [
+                SNew(SBorder).BorderImage(&DividerBrush).Padding(0.f)
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            MakeMenuButton(TEXT("Resume"), &MenuButtonAccentStyle, [this]()
+            {
+                if (MenuCallbacks.OnResume) MenuCallbacks.OnResume();
+            })
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            MakeMenuButton(TEXT("Character & Wyrm (Tab)"), &MenuButtonStyle, [this]()
+            {
+                if (MenuCallbacks.OnOpenCharacterPane) MenuCallbacks.OnOpenCharacterPane();
+            }, &MenuCharPaneLabel)
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            MakeMenuButton(TEXT("Options"), &MenuButtonStyle, [this]()
+            {
+                SetMenuPage(EMenuPage::Options);
+            })
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            MakeMenuButton(TEXT("Controls"), &MenuButtonStyle, [this]()
+            {
+                SetMenuPage(EMenuPage::Controls);
+            })
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            MakeMenuButton(TEXT("Return to Clearing"), &MenuButtonStyle, [this]()
+            {
+                if (MenuCallbacks.OnReturnToClearing) MenuCallbacks.OnReturnToClearing();
+            })
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 6.f))
+        [
+            SNew(SBox).HeightOverride(1.f)
+            [
+                SNew(SBorder).BorderImage(&DividerBrush).Padding(0.f)
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight()
+        [
+            MakeMenuButton(TEXT("Exit Game"), &MenuButtonStyle, [this]()
+            {
+                if (MenuCallbacks.OnExitGame) MenuCallbacks.OnExitGame();
+            })
+        ];
+}
+
+TSharedRef<SWidget> SReedControlsOverlay::BuildGameMenuOptionsPage()
+{
+    auto MakeOptionRow = [&](const FString& Label, const TSharedRef<SWidget>& Control) -> TSharedRef<SWidget>
+    {
+        return SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+            [
+                SNew(STextBlock)
+                .Text(FText::FromString(Label))
+                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+                .ColorAndOpacity(ReedHudPalette::CreamText)
+            ]
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+            [
+                Control
+            ];
+    };
+
+    TSharedRef<SWidget> SensControl = SNew(SHorizontalBox)
+        + SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 0.f, 6.f, 0.f))
+        [
+            MakeMenuButton(TEXT("-"), &MenuSmallButtonStyle, [this]()
+            {
+                const float Next = FMath::Clamp(CachedMenuOptions.MouseSensitivity - 0.25f, 0.50f, 2.00f);
+                CachedMenuOptions.MouseSensitivity = Next;
+                UpdateGameMenu();
+                if (MenuCallbacks.OnMouseSensitivityChanged) MenuCallbacks.OnMouseSensitivityChanged(Next);
+            })
+        ]
+        + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(4.f, 0.f))
+        [
+            SNew(SBox).WidthOverride(42.f)
+            [
+                SAssignNew(MenuSensitivityValueText, STextBlock)
+                .Justification(ETextJustify::Center)
+                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+                .ColorAndOpacity(ReedHudPalette::AccentGold)
+            ]
+        ]
+        + SHorizontalBox::Slot().AutoWidth().Padding(FMargin(6.f, 0.f, 0.f, 0.f))
+        [
+            MakeMenuButton(TEXT("+"), &MenuSmallButtonStyle, [this]()
+            {
+                const float Next = FMath::Clamp(CachedMenuOptions.MouseSensitivity + 0.25f, 0.50f, 2.00f);
+                CachedMenuOptions.MouseSensitivity = Next;
+                UpdateGameMenu();
+                if (MenuCallbacks.OnMouseSensitivityChanged) MenuCallbacks.OnMouseSensitivityChanged(Next);
+            })
+        ];
+
+    return SNew(SVerticalBox)
+        + SVerticalBox::Slot()
+        .AutoHeight()
+        .HAlign(HAlign_Center)
+        .Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            SNew(STextBlock)
+            .Text(FText::FromString(TEXT("OPTIONS")))
+            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 11))
+            .ColorAndOpacity(ReedHudPalette::AccentGold)
+        ]
+        + SVerticalBox::Slot()
+        .AutoHeight()
+        .Padding(FMargin(0.f, 0.f, 0.f, 12.f))
+        [
+            SNew(SBox).HeightOverride(1.f)
+            [
+                SNew(SBorder).BorderImage(&DividerBrush).Padding(0.f)
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+        [
+            MakeOptionRow(TEXT("Mouse Sensitivity"), SensControl)
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+        [
+            MakeOptionRow(TEXT("Invert Look Y"),
+                MakeMenuButton(TEXT("Off"), &MenuSmallButtonStyle, [this]()
+                {
+                    CachedMenuOptions.bInvertLookY = !CachedMenuOptions.bInvertLookY;
+                    UpdateGameMenu();
+                    if (MenuCallbacks.OnInvertLookYChanged) MenuCallbacks.OnInvertLookYChanged(CachedMenuOptions.bInvertLookY);
+                }, &MenuInvertYValueText))
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+        [
+            MakeOptionRow(TEXT("HUD Overlay"),
+                MakeMenuButton(TEXT("Shown"), &MenuSmallButtonStyle, [this]()
+                {
+                    CachedMenuOptions.bShowHudChrome = !CachedMenuOptions.bShowHudChrome;
+                    UpdateGameMenu();
+                    if (MenuCallbacks.OnToggleHudChrome) MenuCallbacks.OnToggleHudChrome();
+                }, &MenuHudChromeValueText))
+        ]
+        + SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 12.f))
+        [
+            MakeOptionRow(TEXT("Window Mode"),
+                MakeMenuButton(TEXT("Windowed"), &MenuSmallButtonStyle, [this]()
+                {
+                    if (MenuCallbacks.OnToggleWindowMode) MenuCallbacks.OnToggleWindowMode();
+                }, &MenuWindowModeValueText))
+        ]
+        + SVerticalBox::Slot().AutoHeight()
+        [
+            MakeMenuButton(TEXT("Back"), &MenuButtonAccentStyle, [this]()
+            {
+                SetMenuPage(EMenuPage::Main);
+            })
+        ];
+}
+
+TSharedRef<SWidget> SReedControlsOverlay::BuildGameMenuControlsPage()
+{
+    TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
+        + SVerticalBox::Slot()
+        .AutoHeight()
+        .HAlign(HAlign_Center)
+        .Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+        [
+            SNew(STextBlock)
+            .Text(FText::FromString(TEXT("CONTROLS")))
+            .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 11))
+            .ColorAndOpacity(ReedHudPalette::AccentGold)
+        ]
+        + SVerticalBox::Slot()
+        .AutoHeight()
+        .Padding(FMargin(0.f, 0.f, 0.f, 10.f))
+        [
+            SNew(SBox).HeightOverride(1.f)
+            [
+                SNew(SBorder).BorderImage(&DividerBrush).Padding(0.f)
+            ]
+        ];
+
+    for (int32 i = 0; i < NumMenuControlsRows; ++i)
+    {
+        Box->AddSlot()
+        .AutoHeight()
+        .Padding(FMargin(0.f, 0.f, 0.f, 4.f))
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.f, 0.f, 8.f, 0.f))
+            [
+                SNew(SBox).WidthOverride(92.f)
+                [
+                    MakeKeycapPill(TEXT(""), &MenuControlsKeys[i])
+                ]
+            ]
+            + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+            [
+                SAssignNew(MenuControlsActions[i], STextBlock)
+                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+                .ColorAndOpacity(ReedHudPalette::CreamText)
+            ]
+        ];
+    }
+
+    Box->AddSlot()
+    .AutoHeight()
+    .Padding(FMargin(0.f, 10.f, 0.f, 0.f))
+    [
+        MakeMenuButton(TEXT("Back"), &MenuButtonAccentStyle, [this]()
+        {
+            SetMenuPage(EMenuPage::Main);
+        })
+    ];
+    return Box;
+}
+
+void SReedControlsOverlay::UpdateGameMenu()
+{
+    const bool bAltKeys = (CachedState.PlayerSlot == 2) && CachedState.bUseSplitScreenKeys;
+
+    if (MenuCharPaneLabel.IsValid())
+    {
+        MenuCharPaneLabel->SetText(FText::FromString(
+            bAltKeys ? TEXT("Character & Wyrm (Bksp)") : TEXT("Character & Wyrm (Tab)")));
+    }
+    if (MenuSensitivityValueText.IsValid())
+    {
+        MenuSensitivityValueText->SetText(FText::FromString(
+            FString::Printf(TEXT("%.2fx"), CachedMenuOptions.MouseSensitivity)));
+    }
+    if (MenuInvertYValueText.IsValid())
+    {
+        MenuInvertYValueText->SetText(FText::FromString(CachedMenuOptions.bInvertLookY ? TEXT("On") : TEXT("Off")));
+    }
+    if (MenuHudChromeValueText.IsValid())
+    {
+        MenuHudChromeValueText->SetText(FText::FromString(CachedMenuOptions.bShowHudChrome ? TEXT("Shown") : TEXT("Hidden")));
+    }
+    if (MenuWindowModeValueText.IsValid())
+    {
+        MenuWindowModeValueText->SetText(FText::FromString(CachedMenuOptions.bFullscreen ? TEXT("Fullscreen") : TEXT("Windowed")));
+    }
+
+    const TCHAR* KeysStandard[NumMenuControlsRows] = {
+        TEXT("WASD / Mouse"),
+        TEXT("Space"),
+        TEXT("E"),
+        TEXT("X"),
+        TEXT("LMB / RMB"),
+        TEXT("LeftShift"),
+        TEXT("Tab"),
+        TEXT("F1"),
+        TEXT("Esc")
+    };
+    const TCHAR* KeysSplitP2[NumMenuControlsRows] = {
+        TEXT("IJKL / Arrows"),
+        TEXT("RightShift"),
+        TEXT("U"),
+        TEXT("M"),
+        TEXT("O / P"),
+        TEXT("RightCtrl"),
+        TEXT("Backspace"),
+        TEXT("F1"),
+        TEXT("Esc")
+    };
+    const TCHAR* Actions[NumMenuControlsRows] = {
+        TEXT("Move / Look"),
+        TEXT("Jump / Wingbeat"),
+        TEXT("Interact (ball, mat, forage, mount)"),
+        TEXT("Dismount wyrm"),
+        TEXT("Throw / Kick (Surge in flight)"),
+        TEXT("Sprint (on foot) / Gust Surge"),
+        TEXT("Character & Wyrm Pane"),
+        TEXT("Toggle HUD cards"),
+        TEXT("Close pane / Game Menu")
+    };
+    const TCHAR** Keys = bAltKeys ? KeysSplitP2 : KeysStandard;
+    for (int32 i = 0; i < NumMenuControlsRows; ++i)
+    {
+        if (MenuControlsKeys[i].IsValid())
+        {
+            MenuControlsKeys[i]->SetText(FText::FromString(Keys[i]));
+        }
+        if (MenuControlsActions[i].IsValid())
+        {
+            MenuControlsActions[i]->SetText(FText::FromString(Actions[i]));
+        }
+    }
 }
 
 void SReedControlsOverlay::SetChromeVisible(bool bVisible)
@@ -939,7 +1413,7 @@ void SReedControlsOverlay::UpdateControlsChrome()
     if (ControlsHintText.IsValid())
     {
         ControlsHintText->SetText(FText::FromString(
-            bAltKeys ? TEXT("Bksp Card \u00b7 Esc Cursor \u00b7 F1 Hide") : TEXT("Tab Card \u00b7 Esc Cursor \u00b7 F1 Hide")));
+            bAltKeys ? TEXT("Bksp Card \u00b7 Esc Menu \u00b7 F1 Hide") : TEXT("Tab Card \u00b7 Esc Menu \u00b7 F1 Hide")));
     }
     if (ControlLineTexts[0].IsValid())
     {

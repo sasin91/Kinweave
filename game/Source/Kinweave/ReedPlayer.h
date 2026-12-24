@@ -95,6 +95,17 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Windriding")
     void GustSurge();
 
+    UFUNCTION(BlueprintCallable, Category = "Reedwake")
+    void ReturnToClearing();
+
+    void SetMouseSensitivity(float Value) { MouseSensitivity = FMath::Clamp(Value, 0.50f, 2.00f); }
+    float GetMouseSensitivity() const { return MouseSensitivity; }
+    void SetInvertLookY(bool bInvert) { bInvertLookY = bInvert; }
+    bool IsInvertLookY() const { return bInvertLookY; }
+    void SetGameMenuOpen(bool bOpen) { bGameMenuOpen = bOpen; }
+    bool IsGameMenuOpen() const { return bGameMenuOpen; }
+    bool IsClientOverlayVisible() const { return bClientOverlayVisible; }
+
     bool IsMounted() const { return MountedWyrm != nullptr; }
     float GetVigor() const { return Vigor; }
     bool IsTailwind() const { return bTailwind; }
@@ -115,6 +126,9 @@ private:
 
     UFUNCTION(Server, Reliable)
     void ServerFlightAction(EReedFlightAction Action);
+
+    UFUNCTION(Server, Reliable)
+    void ServerReturnToClearing();
 
     UFUNCTION()
     void OnRep_Slot();
@@ -156,15 +170,22 @@ private:
     TObjectPtr<UStaticMeshComponent> Tunic;
 
     void LookUp(float Value);
+    void TurnRight(float Value);
     bool IsSplitScreenGuest() const;
     void EnsureClientOverlay();
     void ToggleControlsOverlay();
     void ToggleCharacterPane();
-    void ReleaseMouseCursor();
+    void HandleEscape();
+    void SetClientGameMenuVisible(bool bVisible);
+    void RefreshClientMenuOptions();
     TSharedPtr<SReedControlsOverlay> ClientOverlay;
     bool bClientOverlayVisible = true;
     bool bClientCharacterPaneVisible = false;
+    bool bGameMenuOpen = false;
+    float MouseSensitivity = 1.0f;
+    bool bInvertLookY = false;
     double NextPlayAt = 0;
+    double NextReturnAt = 0;
     float LastAimYaw = 0.f;
     bool bHasLastAimYaw = false;
     float WalkPhase = 0.f;

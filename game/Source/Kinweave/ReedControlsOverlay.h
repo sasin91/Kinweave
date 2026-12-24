@@ -2,12 +2,34 @@
 
 #include "CoreMinimal.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SBorder;
 class SBox;
 class STextBlock;
 class SWidget;
+class SWidgetSwitcher;
+
+struct FReedMenuOptions
+{
+    float MouseSensitivity = 1.0f;
+    bool bInvertLookY = false;
+    bool bShowHudChrome = true;
+    bool bFullscreen = false;
+};
+
+struct FReedMenuCallbacks
+{
+    TFunction<void()> OnResume;
+    TFunction<void()> OnOpenCharacterPane;
+    TFunction<void()> OnToggleHudChrome;
+    TFunction<void(float)> OnMouseSensitivityChanged;
+    TFunction<void(bool)> OnInvertLookYChanged;
+    TFunction<void()> OnToggleWindowMode;
+    TFunction<void()> OnReturnToClearing;
+    TFunction<void()> OnExitGame;
+};
 
 struct FReedHudState
 {
@@ -57,12 +79,24 @@ public:
     void SetChromeVisible(bool bVisible);
     void SetCharacterPaneVisible(bool bVisible);
     void SetFlightStatus(bool bMounted, float Vigor, bool bTailwind, bool bUseSplitScreenKeys = false);
+    void SetMenuCallbacks(const FReedMenuCallbacks& InCallbacks);
+    void SetMenuOptions(const FReedMenuOptions& InOptions);
+    void SetGameMenuVisible(bool bVisible);
+    bool IsGameMenuVisible() const { return bGameMenuVisible; }
 
 private:
+    enum class EMenuPage : uint8
+    {
+        Main = 0,
+        Options = 1,
+        Controls = 2
+    };
+
     static constexpr int32 NumControlLines = 3;
     static constexpr int32 NumTrackerItems = 5;
     static constexpr int32 NumStatBars = 4;
     static constexpr int32 NumVigorOrbs = 3;
+    static constexpr int32 NumMenuControlsRows = 9;
     static constexpr float StatBarTrackWidth = 188.f;
     static constexpr float SpeedGaugeTrackWidth = 158.f;
 
@@ -70,24 +104,40 @@ private:
     TSharedRef<SWidget> BuildTrackerChrome();
     TSharedRef<SWidget> BuildCharacterPane();
     TSharedRef<SWidget> BuildFlightBar();
+    TSharedRef<SWidget> BuildGameMenu();
+    TSharedRef<SWidget> BuildGameMenuMainPage();
+    TSharedRef<SWidget> BuildGameMenuOptionsPage();
+    TSharedRef<SWidget> BuildGameMenuControlsPage();
     TSharedRef<SWidget> MakeGlassCard(
         const TSharedRef<SWidget>& Content,
         const FSlateBrush* OuterBrush,
         const FSlateBrush* FallbackBrush,
         const FVector4& CornerRadius,
         float BlurStrength,
-        const FMargin& InnerPadding) const;
+        const FMargin& InnerPadding,
+        bool bInteractive = false) const;
     TSharedRef<SWidget> MakeKeycapPill(const FString& Label, TSharedPtr<STextBlock>* OutText = nullptr) const;
     TSharedRef<SWidget> MakeStatRow(const FString& Label, int32 Index, const FLinearColor& FillColor);
+    TSharedRef<SWidget> MakeMenuButton(
+        const FString& Label,
+        const FButtonStyle* Style,
+        TFunction<void()> OnClicked,
+        TSharedPtr<STextBlock>* OutLabel = nullptr);
 
     void UpdateControlsChrome();
     void UpdateTrackerChrome();
     void UpdateCharacterPane();
     void UpdateFlightBar();
+    void UpdateGameMenu();
+    void SetMenuPage(EMenuPage Page);
 
     FReedHudState CachedState;
+    FReedMenuOptions CachedMenuOptions;
+    FReedMenuCallbacks MenuCallbacks;
     bool bChromeVisible = true;
     bool bCharacterPaneVisible = false;
+    bool bGameMenuVisible = false;
+    EMenuPage MenuPage = EMenuPage::Main;
 
     // Member brushes kept alive for the lifetime of the widget.
     FSlateRoundedBoxBrush GlassCardBrush;
@@ -96,6 +146,18 @@ private:
     FSlateRoundedBoxBrush GlassPillFallbackBrush;
     FSlateRoundedBoxBrush FlightBarBrush;
     FSlateRoundedBoxBrush FlightBarFallbackBrush;
+    FSlateRoundedBoxBrush MenuCardBrush;
+    FSlateRoundedBoxBrush MenuCardFallbackBrush;
+    FSlateRoundedBoxBrush MenuScrimBrush;
+    FSlateRoundedBoxBrush MenuButtonNormalBrush;
+    FSlateRoundedBoxBrush MenuButtonHoveredBrush;
+    FSlateRoundedBoxBrush MenuButtonPressedBrush;
+    FSlateRoundedBoxBrush MenuAccentNormalBrush;
+    FSlateRoundedBoxBrush MenuAccentHoveredBrush;
+    FSlateRoundedBoxBrush MenuAccentPressedBrush;
+    FButtonStyle MenuButtonStyle;
+    FButtonStyle MenuButtonAccentStyle;
+    FButtonStyle MenuSmallButtonStyle;
     FSlateRoundedBoxBrush SheenBrush;
     FSlateRoundedBoxBrush DividerBrush;
     FSlateRoundedBoxBrush KeycapBrush;
@@ -117,6 +179,8 @@ private:
     TSharedPtr<SWidget> TrackerChromeWidget;
     TSharedPtr<SWidget> CharacterPaneWidget;
     TSharedPtr<SWidget> FlightBarWidget;
+    TSharedPtr<SWidget> GameMenuScrimWidget;
+    TSharedPtr<SWidgetSwitcher> GameMenuSwitcher;
 
     // Top-left controls chrome.
     TSharedPtr<STextBlock> TitleText;
@@ -158,4 +222,13 @@ private:
     TSharedPtr<SBox> SpeedFillBox;
     TSharedPtr<SBorder> SpeedFillBorder;
     TSharedPtr<STextBlock> FlightKeycapsText;
+
+    // Centered Esc game menu.
+    TSharedPtr<STextBlock> MenuCharPaneLabel;
+    TSharedPtr<STextBlock> MenuSensitivityValueText;
+    TSharedPtr<STextBlock> MenuInvertYValueText;
+    TSharedPtr<STextBlock> MenuHudChromeValueText;
+    TSharedPtr<STextBlock> MenuWindowModeValueText;
+    TSharedPtr<STextBlock> MenuControlsKeys[NumMenuControlsRows];
+    TSharedPtr<STextBlock> MenuControlsActions[NumMenuControlsRows];
 };

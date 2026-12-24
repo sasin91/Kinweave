@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericApplication.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameMapsSettings.h"
@@ -13,6 +14,7 @@
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -152,8 +154,10 @@ void AReedGameMode::StartPlay()
                     if (ULocalPlayer* First = GI->GetLocalPlayerByIndex(0))
                     {
                         TSharedRef<SReedControlsOverlay> Overlay1 = SNew(SReedControlsOverlay).PlayerSlot(1);
+                        BindOverlayCallbacks(1, Overlay1);
                         Viewport->AddViewportWidgetForPlayer(First, Overlay1, 10);
                         SlotOverlays[0] = Overlay1;
+                        RefreshMenuOptions(1);
                     }
                 }
                 if (bSplitScreen && GI->GetNumLocalPlayers() >= 2)
@@ -162,9 +166,60 @@ void AReedGameMode::StartPlay()
                     {
                         TSharedRef<SReedControlsOverlay> Overlay2 =
                             SNew(SReedControlsOverlay).PlayerSlot(2).bUseSplitScreenKeys(true);
+                        BindOverlayCallbacks(2, Overlay2);
                         Viewport->AddViewportWidgetForPlayer(Second, Overlay2, 10);
                         SlotOverlays[1] = Overlay2;
+                        RefreshMenuOptions(2);
                     }
+                }
+                if (GuestWindow)
+                {
+                    FReedMenuCallbacks GuestCallbacks;
+                    GuestCallbacks.OnResume = [this]() { SetGameMenuVisible(2, false); };
+                    GuestCallbacks.OnOpenCharacterPane = [this]()
+                    {
+                        SetGameMenuVisible(2, false);
+                        bCharacterPaneVisible[1] = true;
+                        if (GuestWindow) GuestWindow->SetCharacterPaneVisible(true);
+                    };
+                    GuestCallbacks.OnToggleHudChrome = [this]()
+                    {
+                        ToggleControlsOverlay();
+                        RefreshMenuOptions(1);
+                        RefreshMenuOptions(2);
+                    };
+                    GuestCallbacks.OnMouseSensitivityChanged = [this](float Value)
+                    {
+                        if (AReedPlayer* P = GetPlayerForSlot(2)) P->SetMouseSensitivity(Value);
+                    };
+                    GuestCallbacks.OnInvertLookYChanged = [this](bool bInvert)
+                    {
+                        if (AReedPlayer* P = GetPlayerForSlot(2)) P->SetInvertLookY(bInvert);
+                    };
+                    GuestCallbacks.OnToggleWindowMode = [this]()
+                    {
+                        if (UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+                        {
+                            const bool bIsFull = Settings->GetFullscreenMode() != EWindowMode::Windowed;
+                            Settings->SetFullscreenMode(bIsFull ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
+                            Settings->ApplyResolutionSettings(false);
+                            Settings->SaveSettings();
+                        }
+                        RefreshMenuOptions(1);
+                        RefreshMenuOptions(2);
+                    };
+                    GuestCallbacks.OnReturnToClearing = [this]()
+                    {
+                        SetGameMenuVisible(2, false);
+                        if (AReedPlayer* P = GetPlayerForSlot(2)) P->ReturnToClearing();
+                    };
+                    GuestCallbacks.OnExitGame = [this]()
+                    {
+                        UKismetSystemLibrary::QuitGame(
+                            GetWorld(), GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+                    };
+                    GuestWindow->SetMenuCallbacks(GuestCallbacks);
+                    RefreshMenuOptions(2);
                 }
             }
         }
@@ -264,30 +319,182 @@ void AReedGameMode::SyncCreatureMemories()
     }
 }
 
+AReedPlayer* AReedGameMode::GetPlayerForSlot(int32 Slot) const
+{
+    if (Slot < 1 || Slot > 2 || !Seats[Slot - 1].IsValid()) return nullptr;
+    return Cast<AReedPlayer>(Seats[Slot - 1]->GetPawn());
+}
+
+void AReedGameMode::RefreshMenuOptions(int32 Slot)
+{
+    if (Slot < 1 || Slot > 2) return;
+    FReedMenuOptions Opts;
+    if (const AReedPlayer* P = GetPlayerForSlot(Slot))
+    {
+        Opts.MouseSensitivity = P->GetMouseSensitivity();
+        Opts.bInvertLookY = P->IsInvertLookY();
+    }
+    Opts.bShowHudChrome = bOverlayVisible;
+    if (const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+    {
+        Opts.bFullscreen = Settings->GetFullscreenMode() != EWindowMode::Windowed;
+    }
+    if (SlotOverlays[Slot - 1].IsValid())
+    {
+        SlotOverlays[Slot - 1]->SetMenuOptions(Opts);
+    }
+    else if (Slot == 2 && GuestWindow)
+    {
+        GuestWindow->SetMenuOptions(Opts);
+    }
+}
+
+void AReedGameMode::BindOverlayCallbacks(int32 Slot, const TSharedRef<SReedControlsOverlay>& Overlay)
+{
+    FReedMenuCallbacks Callbacks;
+    Callbacks.OnResume = [this, Slot]() { SetGameMenuVisible(Slot, false); };
+    Callbacks.OnOpenCharacterPane = [this, Slot]()
+    {
+        SetGameMenuVisible(Slot, false);
+        bCharacterPaneVisible[Slot - 1] = true;
+        if (SlotOverlays[Slot - 1].IsValid())
+        {
+            SlotOverlays[Slot - 1]->SetCharacterPaneVisible(true);
+        }
+        else if (Slot == 2 && GuestWindow)
+        {
+            GuestWindow->SetCharacterPaneVisible(true);
+        }
+    };
+    Callbacks.OnToggleHudChrome = [this]()
+    {
+        ToggleControlsOverlay();
+        RefreshMenuOptions(1);
+        RefreshMenuOptions(2);
+    };
+    Callbacks.OnMouseSensitivityChanged = [this, Slot](float Value)
+    {
+        if (AReedPlayer* P = GetPlayerForSlot(Slot)) P->SetMouseSensitivity(Value);
+    };
+    Callbacks.OnInvertLookYChanged = [this, Slot](bool bInvert)
+    {
+        if (AReedPlayer* P = GetPlayerForSlot(Slot)) P->SetInvertLookY(bInvert);
+    };
+    Callbacks.OnToggleWindowMode = [this]()
+    {
+        if (UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+        {
+            const bool bIsFull = Settings->GetFullscreenMode() != EWindowMode::Windowed;
+            Settings->SetFullscreenMode(bIsFull ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
+            Settings->ApplyResolutionSettings(false);
+            Settings->SaveSettings();
+        }
+        RefreshMenuOptions(1);
+        RefreshMenuOptions(2);
+    };
+    Callbacks.OnReturnToClearing = [this, Slot]()
+    {
+        SetGameMenuVisible(Slot, false);
+        if (AReedPlayer* P = GetPlayerForSlot(Slot)) P->ReturnToClearing();
+    };
+    Callbacks.OnExitGame = [this]()
+    {
+        UKismetSystemLibrary::QuitGame(
+            GetWorld(), GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+    };
+    Overlay->SetMenuCallbacks(Callbacks);
+}
+
+bool AReedGameMode::IsGameMenuVisible(int32 Slot) const
+{
+    return (Slot == 1 || Slot == 2) ? bGameMenuVisible[Slot - 1] : false;
+}
+
+void AReedGameMode::HandleEscape(int32 Slot)
+{
+    if (Slot < 1 || Slot > 2) return;
+    if (bCharacterPaneVisible[Slot - 1])
+    {
+        ToggleCharacterPane(Slot);
+        return;
+    }
+    SetGameMenuVisible(Slot, !bGameMenuVisible[Slot - 1]);
+}
+
+void AReedGameMode::SetGameMenuVisible(int32 Slot, bool bVisible)
+{
+    if (Slot < 1 || Slot > 2) return;
+    bGameMenuVisible[Slot - 1] = bVisible;
+    if (AReedPlayer* P = GetPlayerForSlot(Slot))
+    {
+        P->SetGameMenuOpen(bVisible);
+    }
+    if (bVisible)
+    {
+        RefreshMenuOptions(Slot);
+    }
+    if (SlotOverlays[Slot - 1].IsValid())
+    {
+        SlotOverlays[Slot - 1]->SetGameMenuVisible(bVisible);
+    }
+    else if (Slot == 2 && GuestWindow)
+    {
+        GuestWindow->SetGameMenuVisible(bVisible);
+    }
+
+    if (Slot == 1)
+    {
+        UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+        APlayerController* FirstPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+        if (bVisible)
+        {
+            if (FSlateApplication::IsInitialized())
+            {
+                FSlateApplication& Slate = FSlateApplication::Get();
+                Slate.ReleaseAllPointerCapture();
+                if (Viewport)
+                {
+                    if (TSharedPtr<SWindow> Win = Viewport->GetWindow(); Win.IsValid())
+                    {
+                        if (TSharedPtr<GenericApplication> App = Slate.GetPlatformApplication(); App.IsValid())
+                        {
+                            App->SetHighPrecisionMouseMode(false, Win->GetNativeWindow());
+                        }
+                    }
+                }
+            }
+            if (FirstPC)
+            {
+                FirstPC->FlushPressedKeys();
+                FirstPC->SetShowMouseCursor(true);
+                FInputModeGameAndUI Mode;
+                Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+                Mode.SetHideCursorDuringCapture(false);
+                FirstPC->SetInputMode(Mode);
+            }
+        }
+        else
+        {
+            if (Viewport)
+            {
+                Viewport->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+                Viewport->SetMouseLockMode(EMouseLockMode::LockOnCapture);
+                Viewport->SetHideCursorDuringCapture(true);
+            }
+            if (FirstPC)
+            {
+                FirstPC->SetShowMouseCursor(false);
+                FirstPC->SetInputMode(FInputModeGameOnly());
+            }
+        }
+    }
+}
+
 bool AReedGameMode::RouteSplitScreenKey(FInputKeyEventArgs& EventArgs)
 {
     if (EventArgs.Key == EKeys::Escape && EventArgs.Event == IE_Pressed)
     {
-        if (FSlateApplication::IsInitialized())
-        {
-            FSlateApplication& Slate = FSlateApplication::Get();
-            Slate.ReleaseAllPointerCapture();
-            if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
-            {
-                if (TSharedPtr<SWindow> Win = Viewport->GetWindow(); Win.IsValid())
-                {
-                    if (TSharedPtr<GenericApplication> App = Slate.GetPlatformApplication(); App.IsValid())
-                    {
-                        App->SetHighPrecisionMouseMode(false, Win->GetNativeWindow());
-                    }
-                }
-            }
-        }
-        if (APlayerController* FirstPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-        {
-            FirstPC->SetShowMouseCursor(true);
-            FirstPC->FlushPressedKeys();
-        }
+        HandleEscape(1);
         return true;
     }
     if (EventArgs.Key == EKeys::F1 && EventArgs.Event == IE_Pressed)
@@ -379,6 +586,7 @@ void AReedGameMode::Logout(AController* Player)
     if (Player == Seats[1].Get() && GuestWindow)
     {
         bCharacterPaneVisible[1] = false;
+        bGameMenuVisible[1] = false;
         GuestWindow->Close();
         GuestWindow = nullptr;
     }
