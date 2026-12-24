@@ -84,15 +84,14 @@ bool AReedMat::TryPlace(APawn* Pawn)
         return false;
     }
     DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-    FVector Forward = Pawn->GetActorForwardVector();
-    Forward.Z = 0.0;
-    Forward = Forward.GetSafeNormal();
+    const FRotator Aim(0.0, Pawn->GetControlRotation().Yaw, 0.0);
+    const FVector Forward = Aim.Vector();
     FVector Pos = Pawn->GetActorLocation() + Forward * 130.0;
     Pos.Z = 0.0;
     Pos.X = FMath::Min(Pos.X, 2200.0);
     Pos = Pos.GetClampedToMaxSize2D(2250.0);
     Pos.Z = 0.0;
-    SetActorLocationAndRotation(Pos, FRotator(0.f, Pawn->GetActorRotation().Yaw, 0.f));
+    SetActorLocationAndRotation(Pos, Aim);
     ForceNetUpdate();
     return true;
 }

@@ -143,7 +143,7 @@ bool AReedBall::TryThrow(AReedPlayer* Player, AReedBasket* Basket)
     DropIfHeldBy(Player);
     Sphere->SetLinearDamping(AirDamping); // A held ball can still have the damping of a rush mat.
     const double Pitch = FRotator::NormalizeAxis(Player->GetControlRotation().Pitch);
-    const double Yaw = Player->GetActorRotation().Yaw;
+    const double Yaw = Player->GetControlRotation().Yaw; // The body may still be turning to match.
     FVector Velocity = FRotator(FMath::Clamp(Pitch + 22.0, 5.0, 55.0), Yaw, 0).Vector() * 1120.0;
     if (Basket && Basket->GetStage() >= EReedBasketStage::Woven)
     {
@@ -163,7 +163,7 @@ bool AReedBall::TryThrow(AReedPlayer* Player, AReedBasket* Basket)
             constexpr double Drag = AirDamping;
             const double Travel = (1.0 - FMath::Exp(-Drag * Time)) / Drag;
             const FVector Terminal(0, 0, GetWorld()->GetGravityZ() / Drag);
-            const FVector Offset = Player->GetActorRightVector() * (Angle * 1.8);
+            const FVector Offset = FRotationMatrix(FRotator(0, Yaw, 0)).GetUnitAxis(EAxis::Y) * (Angle * 1.8);
             Velocity = (Basket->RimCenter() + Offset - PreviousPosition - Terminal * Time) / Travel + Terminal;
         }
     }
@@ -178,7 +178,7 @@ bool AReedBall::TryKick(APawn* Pawn)
         return false;
     }
     ShotBasket.Reset();
-    const FVector Direction = Pawn->GetActorForwardVector();
+    const FVector Direction = FRotator(0, Pawn->GetControlRotation().Yaw, 0).Vector();
     const FVector TargetVelocity = Direction * 960.0 + FVector::UpVector * 195.0;
     Sphere->AddImpulse(TargetVelocity - Sphere->GetPhysicsLinearVelocity(), NAME_None, true);
     ForceNetUpdate();
