@@ -485,7 +485,7 @@ FReedVrykulAnimState AReedPlayer::GetVrykulAnimState() const
 {
     FReedVrykulAnimState Out;
     const FTransform& Skel = GetMesh()->GetComponentTransform();
-    const float FloorZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FloorGap;
+    const float StandingZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - FloorGap;
     const USceneComponent* Hips[] = { LeftLeg, RightLeg };
     const USceneComponent* Knees[] = { LeftShin, RightShin };
     const USceneComponent* Shoulders[] = { LeftArm, RightArm };
@@ -495,7 +495,7 @@ FReedVrykulAnimState AReedPlayer::GetVrykulAnimState() const
         const FVector Sole = GetSoleLocation(Side == 0);
         Out.Soles[Side] = Skel.InverseTransformPosition(Sole);
         // Flat on the ground, then trailing with the shin as it lifts.
-        const float Lifted = FMath::Clamp(static_cast<float>(Sole.Z - FloorZ) / 14.f, 0.f, 1.f);
+        const float Lifted = FMath::Clamp(static_cast<float>(Sole.Z - StandingZ) / 14.f, 0.f, 1.f);
         const float Shin = Hips[Side]->GetRelativeRotation().Pitch + Knees[Side]->GetRelativeRotation().Pitch;
         Out.FootPitch[Side] = FMath::Clamp(Shin * 0.7f, -55.f, 25.f) * Lifted;
         Out.Arms[Side] = Shoulders[Side]->GetRelativeRotation();
