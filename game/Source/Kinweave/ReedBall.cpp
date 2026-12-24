@@ -76,11 +76,6 @@ void AReedBall::BeginPlay()
     SetActorTickEnabled(HasAuthority());
 }
 
-APawn* AReedBall::GetHolder() const
-{
-    return Cast<APawn>(GetAttachParentActor());
-}
-
 void AReedBall::OnRep_AttachmentReplication()
 {
     // A joining client can receive a held ball before its first physics update.
@@ -123,17 +118,14 @@ bool AReedBall::TryRetrieve(APawn* Pawn)
     return true;
 }
 
-void AReedBall::DropIfHeldBy(APawn* Pawn)
+void AReedBall::Drop(APawn* Pawn)
 {
-    if (HasAuthority() && Pawn && GetHolder() == Pawn)
-    {
-        RaiseAt = 0;
-        DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-        Sphere->SetSimulatePhysics(true);
-        Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector);
-        Sphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-        ForceNetUpdate();
-    }
+    RaiseAt = 0;
+    DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+    Sphere->SetSimulatePhysics(true);
+    Sphere->SetPhysicsLinearVelocity(FVector::ZeroVector);
+    Sphere->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+    ForceNetUpdate();
 }
 
 bool AReedBall::TryThrow(AReedPlayer* Player, AReedBasket* Basket)

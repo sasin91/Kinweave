@@ -1,9 +1,15 @@
 #include "ReedMat.h"
 
 #include "Components/SceneComponent.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Misc/App.h"
 #include "ReedShapes.h"
+
+namespace
+{
+    constexpr double MatPickUpReach = 230.0;
+}
 
 AReedMat::AReedMat()
 {
@@ -55,9 +61,20 @@ void AReedMat::BeginPlay()
     TexturedPart(this, RootComponent, TEXT("Cube"), FVector(94.0, 0.0, 3.2), FVector(0.05, 1.34, 0.06), Bark, EReedMaterialPreset::TreeBark, 1.f);
 }
 
-APawn* AReedMat::GetHolder() const
+AReedMat* AReedMat::FindLoose(const APawn* Pawn)
 {
-    return Cast<APawn>(GetAttachParentActor());
+    AReedMat* Nearest = nullptr;
+    double Best = MatPickUpReach;
+    for (TActorIterator<AReedMat> It(Pawn->GetWorld()); It; ++It)
+    {
+        const double Dist = FVector::Dist2D(Pawn->GetActorLocation(), It->GetActorLocation());
+        if (!It->GetHolder() && Dist <= Best)
+        {
+            Best = Dist;
+            Nearest = *It;
+        }
+    }
+    return Nearest;
 }
 
 bool AReedMat::TryPickUp(APawn* Pawn)
@@ -66,7 +83,7 @@ bool AReedMat::TryPickUp(APawn* Pawn)
     {
         return false;
     }
-    if (FVector::Dist2D(Pawn->GetActorLocation(), GetActorLocation()) > 230.0)
+    if (FVector::Dist2D(Pawn->GetActorLocation(), GetActorLocation()) > MatPickUpReach)
     {
         return false;
     }
@@ -96,12 +113,8 @@ bool AReedMat::TryPlace(APawn* Pawn)
     return true;
 }
 
-void AReedMat::DropIfHeldBy(APawn* Pawn)
+void AReedMat::Drop(APawn* Pawn)
 {
-    if (!HasAuthority() || !IsValid(Pawn) || GetHolder() != Pawn)
-    {
-        return;
-    }
     DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
     const FVector PawnLoc = Pawn->GetActorLocation();
     SetActorLocationAndRotation(FVector(PawnLoc.X, PawnLoc.Y, 0.0), FRotator(0.f, Pawn->GetActorRotation().Yaw, 0.f));

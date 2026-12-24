@@ -576,14 +576,7 @@ void AReedPlayer::UnPossessed()
         {
             DismountWyrm();
         }
-        TArray<AActor*> Attached;
-        GetAttachedActors(Attached);
-        for (AActor* Actor : Attached)
-        {
-            if (AReedBall* Ball = Cast<AReedBall>(Actor)) Ball->DropIfHeldBy(this);
-            if (AReedMat* Mat = Cast<AReedMat>(Actor)) Mat->DropIfHeldBy(this);
-            if (AReedInstrument* Instrument = Cast<AReedInstrument>(Actor)) Instrument->DropIfHeldBy(this);
-        }
+        AReedHoldable::DropAllHeldBy(this);
     }
     Super::UnPossessed();
 }
@@ -1242,7 +1235,7 @@ void AReedPlayer::ThrowOrGustSurge()
 
 AReedInstrument* AReedPlayer::GetHeldInstrument() const
 {
-    return AReedInstrument::HeldBy(this);
+    return AReedHoldable::HeldBy<AReedInstrument>(this);
 }
 
 void AReedPlayer::PressNote(bool bHigh)
@@ -1395,12 +1388,7 @@ void AReedPlayer::CompleteWyrmPickup(AReedWyrm* Wyrm)
         FVector::Dist2D(GetActorLocation(), Wyrm->GetActorLocation()) > 160.) return;
 
     // The rider may have picked something up after sounding the horn.
-    TArray<AActor*> Attached;
-    GetAttachedActors(Attached);
-    for (const AActor* Item : Attached)
-    {
-        if (Item->IsA<AReedBall>() || Item->IsA<AReedMat>() || Item->IsA<AReedInstrument>()) return;
-    }
+    if (IsHoldingItem()) return;
     MountWyrm(Wyrm);
 #if WITH_EDITOR
     if (MountedWyrm) UE_LOG(LogTemp, Display, TEXT("ReedTest pickup p%d wyrm=%d"), Slot, Wyrm->Slot);
@@ -1416,21 +1404,12 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
     TActorIterator<AReedBall> Balls(GetWorld());
     AReedBall* Ball = Balls ? *Balls : nullptr;
 
-    AReedMat* HeldMat = nullptr;
-    for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
-    {
-        if (It->GetHolder() == this)
-        {
-            HeldMat = *It;
-            break;
-        }
-    }
-
+    AReedMat* HeldMat = AReedHoldable::HeldBy<AReedMat>(this);
     AReedInstrument* HeldInstrument = GetHeldInstrument();
 
     if (Intent == EReedIntent::CallWyrm)
     {
-        if (MountedWyrm || HeldMat || HeldInstrument || (Ball && Ball->GetHolder() == this) || Now < NextCallAt) return;
+        if (MountedWyrm || IsHoldingItem() || Now < NextCallAt) return;
         AReedWyrm* Partner = Mode->GetCallPartner(this);
         if (Partner && Partner->TrySummon(this))
         {
@@ -1483,19 +1462,9 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             NextPlayAt = Now + .25;
             return;
         }
-        AReedMat* NearestMat = nullptr;
-        double BestMatDist = 230.0;
-        for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
-        {
-            if (It->GetHolder()) continue;
-            const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
-            if (Dist <= BestMatDist)
-            {
-                BestMatDist = Dist;
-                NearestMat = *It;
-            }
-        }
-        AReedInstrument* Instrument = AReedInstrument::FindLoose(this, BestMatDist);
+        AReedMat* NearestMat = AReedMat::FindLoose(this);
+        AReedInstrument* Instrument = AReedInstrument::FindLoose(this,
+            NearestMat ? FVector::Dist2D(GetActorLocation(), NearestMat->GetActorLocation()) : UE_BIG_NUMBER);
         if (Instrument && Instrument->TryPickUp(this))
         {
             NextPlayAt = Now + .25;
@@ -1518,7 +1487,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             NextPlayAt = Now + .25;
             return;
         }
-        if ((Ball && Ball->GetHolder() == this) || HeldMat != nullptr || HeldInstrument)
+        if (IsHoldingItem())
         {
             return;
         }
@@ -1537,18 +1506,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
         }
         else if (Ball->GetHolder() != this)
         {
-            AReedMat* NearestMat = nullptr;
-            double BestDist = 230.0;
-            for (TActorIterator<AReedMat> It(GetWorld()); It; ++It)
-            {
-                if (It->GetHolder()) continue;
-                const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
-                if (Dist <= BestDist)
-                {
-                    BestDist = Dist;
-                    NearestMat = *It;
-                }
-            }
+            AReedMat* NearestMat = AReedMat::FindLoose(this);
             if (NearestMat) bHandled = NearestMat->TryPickUp(this);
         }
         if (bHandled) NextPlayAt = Now + .25;

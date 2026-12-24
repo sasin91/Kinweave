@@ -38,9 +38,7 @@ UReedLocomotion* AReedPlayer::GetLocomotion() const
 
 bool AReedPlayer::IsHoldingItem() const
 {
-    TArray<AActor*> Attached;
-    GetAttachedActors(Attached);
-    return Attached.ContainsByPredicate([](const AActor* Actor) { return !Actor->IsA<AReedWyrm>(); });
+    return AReedHoldable::HeldBy(this) != nullptr;
 }
 
 bool AReedPlayer::CanJumpWhileFalling() const
@@ -327,15 +325,8 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         ArmFreedom = FMath::FInterpTo(ArmFreedom, HornPoseRemaining > 0.f || IsHoldingItem() ? 0.f : 1.f, DeltaSeconds, 12.f);
         LeftSwing = RightSwing = ArmFreedom;
         ChestTwist = -FMath::Lerp(5.f, 13.f, RunAlpha) * SwingForward * FMath::Lerp(0.25f, 1.f, ArmFreedom);
-        const AReedBall* HeldBall = nullptr;
-        const AReedMat* HeldMat = nullptr;
-        TArray<AActor*> Attached;
-        GetAttachedActors(Attached);
-        for (AActor* Actor : Attached)
-        {
-            if (!HeldBall) HeldBall = Cast<AReedBall>(Actor);
-            if (!HeldMat) HeldMat = Cast<AReedMat>(Actor);
-        }
+        const AReedBall* HeldBall = AReedHoldable::HeldBy<AReedBall>(this);
+        const AReedMat* HeldMat = AReedHoldable::HeldBy<AReedMat>(this);
 
         // The item rides on the capsule, so raise the hands as the body dips.
         const float CarryBob = -BodyZ;
@@ -540,21 +531,12 @@ FReedVrykulAnimState AReedPlayer::GetVrykulAnimState() const
     Out.HeadYaw = HeadPivot->GetRelativeRotation().Yaw;
     Out.CarryBob = FMath::Sin(WalkPhase * 2.f) * (GetVelocity().Size2D() > 15.0 ? 2.5f : 0.f);
 
-    TArray<AActor*> Attached;
-    GetAttachedActors(Attached);
-    for (AActor* Actor : Attached)
+    if (const AReedBall* Ball = AReedHoldable::HeldBy<AReedBall>(this))
     {
-        if (const AReedBall* Ball = Cast<AReedBall>(Actor))
-        {
-            Out.bCarryingBall = true;
-            Out.bBallLowOffer = Ball->GetRootComponent() &&
-                Ball->GetRootComponent()->GetRelativeLocation().Z < 0.0;
-        }
-        else if (Cast<AReedMat>(Actor))
-        {
-            Out.bCarryingMat = true;
-        }
+        Out.bCarryingBall = true;
+        Out.bBallLowOffer = Ball->GetRootComponent()->GetRelativeLocation().Z < 0.0;
     }
+    Out.bCarryingMat = AReedHoldable::HeldBy<AReedMat>(this) != nullptr;
     return Out;
 }
 

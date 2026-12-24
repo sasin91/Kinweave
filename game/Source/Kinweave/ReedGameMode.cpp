@@ -619,15 +619,7 @@ void AReedGameMode::Logout(AController* Player)
 {
     if (APawn* Pawn = Player ? Player->GetPawn() : nullptr)
     {
-        if (Ball) Ball->DropIfHeldBy(Pawn);
-        for (AReedMat* Mat : Mats)
-        {
-            if (Mat) Mat->DropIfHeldBy(Pawn);
-        }
-        for (AReedInstrument* Instrument : Instruments)
-        {
-            if (Instrument) Instrument->DropIfHeldBy(Pawn);
-        }
+        AReedHoldable::DropAllHeldBy(Pawn);
         for (AReedWyrm* Wyrm : Wyrms)
         {
             if (Wyrm) Wyrm->Dismount(Pawn);

@@ -122,18 +122,6 @@ void AReedInstrument::BeginPlay()
     }
 }
 
-AReedInstrument* AReedInstrument::HeldBy(const APawn* Pawn)
-{
-    if (!Pawn) return nullptr;
-    TArray<AActor*> Attached;
-    Pawn->GetAttachedActors(Attached);
-    for (AActor* Actor : Attached)
-    {
-        if (AReedInstrument* Instrument = Cast<AReedInstrument>(Actor)) return Instrument;
-    }
-    return nullptr;
-}
-
 AReedInstrument* AReedInstrument::FindLoose(const APawn* Pawn, double MaxDistance)
 {
     AReedInstrument* Nearest = nullptr;
@@ -156,14 +144,9 @@ int32 AReedInstrument::FluteSemitones(uint8 Degree)
     return Pentatonic[Degree % ScaleDegrees] + 12 * (Degree / ScaleDegrees);
 }
 
-APawn* AReedInstrument::GetHolder() const
-{
-    return Cast<APawn>(GetAttachParentActor());
-}
-
 bool AReedInstrument::TryPickUp(AReedPlayer* Player)
 {
-    if (!HasAuthority() || !IsValid(Player) || GetHolder() || HeldBy(Player) || FindLoose(Player, PickUpReach) != this)
+    if (!HasAuthority() || !IsValid(Player) || GetHolder() || HeldBy<AReedInstrument>(Player) || FindLoose(Player, PickUpReach) != this)
     {
         return false;
     }
@@ -192,9 +175,8 @@ bool AReedInstrument::TryPlace(APawn* Pawn)
     return true;
 }
 
-void AReedInstrument::DropIfHeldBy(APawn* Pawn)
+void AReedInstrument::Drop(APawn* Pawn)
 {
-    if (!HasAuthority() || !IsValid(Pawn) || GetHolder() != Pawn) return;
     SetDown(Pawn->GetActorLocation(), Pawn->GetActorLocation(), Pawn->GetActorRotation().Yaw);
 }
 

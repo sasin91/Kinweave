@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "ReedHoldable.h"
 #include "ReedInstrument.generated.h"
 
 class APawn;
@@ -18,7 +18,7 @@ enum class EReedInstrumentKind : uint8
 
 // A drum or flute carried like a rush mat. Its player hears a note at once, everyone else through the server.
 UCLASS()
-class KINWEAVE_API AReedInstrument : public AActor
+class KINWEAVE_API AReedInstrument : public AReedHoldable
 {
     GENERATED_BODY()
 
@@ -26,17 +26,14 @@ public:
     AReedInstrument();
     void Initialize(EReedInstrumentKind InKind) { Kind = InKind; }
 
-    static AReedInstrument* HeldBy(const APawn* Pawn);
     static AReedInstrument* FindLoose(const APawn* Pawn, double MaxDistance);
     // Semitones above the flute's low A for degrees 0 to 9.
     static int32 FluteSemitones(uint8 Degree);
 
-    APawn* GetHolder() const;
     EReedInstrumentKind GetKind() const { return Kind; }
 
     bool TryPickUp(AReedPlayer* Player);
     bool TryPlace(APawn* Pawn);
-    void DropIfHeldBy(APawn* Pawn);
 
     // Local input. A drum ignores the release, a flute sustains until it.
     void Press(bool bHigh, float LookPitch);
@@ -52,6 +49,7 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void Drop(APawn* Pawn) override;
 
 private:
     // Allows short bursts from network jitter without raising the sustained rate.
