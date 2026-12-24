@@ -496,8 +496,8 @@ FReedVrykulAnimState AReedPlayer::GetVrykulAnimState() const
         Out.Soles[Side] = Skel.InverseTransformPosition(Sole);
         // Flat on the ground, then trailing with the shin as it lifts.
         const float Lifted = FMath::Clamp(static_cast<float>(Sole.Z - StandingZ) / 14.f, 0.f, 1.f);
-        const float Shin = Hips[Side]->GetRelativeRotation().Pitch + Knees[Side]->GetRelativeRotation().Pitch;
-        Out.FootPitch[Side] = FMath::Clamp(Shin * 0.7f, -55.f, 25.f) * Lifted;
+        const float ShinPitch = Hips[Side]->GetRelativeRotation().Pitch + Knees[Side]->GetRelativeRotation().Pitch;
+        Out.FootPitch[Side] = FMath::Clamp(ShinPitch * 0.7f, -55.f, 25.f) * Lifted;
         Out.Arms[Side] = Shoulders[Side]->GetRelativeRotation();
         Out.Elbows[Side] = Forearms[Side]->GetRelativeRotation().Pitch;
     }
