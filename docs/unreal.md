@@ -14,8 +14,8 @@ Run `tools/reedwake build` from the repository root. This builds the Rust servic
 
 | Input setup | Player 1 (`p1`, Pip) | Player 2 (`p2`, Moss) |
 | --- | --- | --- |
-| Separate windows (`local`, `host`, `join`, `offline`) | `WASD` move, mouse look, `LeftShift` sprint / Gust Surge, `Space` jump / Wingbeat, `E` interact (retrieve / forage / weave / mat / mount), `H` call wyrm, `X` dismount, left-click throw, right-click kick / Gust Surge, `Tab` Wyrm Card, `Esc` Game Menu | Same controls in Player 2's window (`WASD`, mouse look, `LeftShift`, `Space`, `E`, `H`, `X`, left-click, right-click, `Tab`, `Esc`) |
-| Single-window split-screen (`local --split`) | `WASD` move, mouse look, `LeftShift` sprint / Gust Surge, `Space` jump / Wingbeat, `E` interact (retrieve / forage / weave / mat / mount), `H` call wyrm, `X` dismount, left-click throw, right-click kick / Gust Surge, `Tab` Wyrm Card, `Esc` Game Menu | `I`/`J`/`K`/`L` move, Arrow keys look, `RCtrl` sprint / Gust Surge, `RightShift` jump / Wingbeat, `U` interact, `N` call wyrm, `M` dismount, `O` throw, `P` kick, `Backspace` Wyrm Card |
+| Separate windows (`local`, `host`, `join`, `offline`) | `WASD` move, mouse look, wheel zoom, `LeftShift` sprint / Gust Surge, `Space` jump / Wingbeat, `E` interact (retrieve / forage / weave / mat / mount), `H` call wyrm, `X` dismount, left-click throw, right-click kick / Gust Surge, `Tab` Wyrm Card, `Esc` Game Menu | Same controls in Player 2's window (`WASD`, mouse look, `LeftShift`, `Space`, `E`, `H`, `X`, left-click, right-click, `Tab`, `Esc`) |
+| Single-window split-screen (`local --split`) | `WASD` move, mouse look, wheel zoom, `LeftShift` sprint / Gust Surge, `Space` jump / Wingbeat, `E` interact (retrieve / forage / weave / mat / mount), `H` call wyrm, `X` dismount, left-click throw, right-click kick / Gust Surge, `Tab` Wyrm Card, `Esc` Game Menu | `I`/`J`/`K`/`L` move, Arrow keys look, `RCtrl` sprint / Gust Surge, `RightShift` jump / Wingbeat, `U` interact, `N` call wyrm, `M` dismount, `O` throw, `P` kick, `Backspace` Wyrm Card |
 | One gamepad (`local --gamepad-p2`) | Keyboard + mouse (Gamepad 0 skipped for P1) | Gamepad 0: left stick move, `L3` sprint toggle, right stick look, `Y`/Triangle jump, `A`/Cross interact, `DPad Up` call wyrm, `DPad Down` dismount, `RB`/`RT` throw, `B`/Circle/`LB` kick |
 | Two gamepads (default) | Gamepad 0: left stick move, `L3` sprint toggle, right stick look, `Y`/Triangle jump, `A`/Cross interact, `DPad Up` call wyrm, `DPad Down` dismount, `RB`/`RT` throw, `B`/Circle/`LB` kick | Gamepad 1: same twin-stick and button bindings |
 
@@ -30,6 +30,27 @@ Stand on foot with empty hands. **H** calls Sora for the first seat and Brine fo
 Unreal reserves the wyrm and flies it to the original call site. Stay within 1.6 m on foot with your hands free to mount on landing. Step away to let the wyrm land by itself. Either player can still approach an idle wyrm and mount normally. A call never takes another rider’s mount or changes Rust progress.
 
 *Homewind* is a 55-second flute and clarinet piece. The first play starts after 18 seconds of ambience. Subsequent plays leave three to five minutes for the wind alone. The music dips under the horn. Use `kinweave.MusicVolume 0` in the console to silence music and `kinweave.MusicVolume 1` to restore it. The horn and wind remain audible. Sound generated both recordings. The music edit lifts the quieter reply and trims the opening. The mono horn has a short lead-in for the hand motion. Keep both SoundWaves non-looping.
+
+### Playing by the fire
+
+A frame drum and a reed flute rest beside the campfire at (80, 800). Interact picks one up and puts it down. Hands must be free, and a held instrument blocks the ball, mats, mounting and the horn.
+
+| Input | Drum | Flute |
+| --- | --- | --- |
+| Throw (`LMB` / `O` / `RB`, `RT`) | Low hit | Hold for a note |
+| Kick (`RMB` / `P` / `B`, `LB`) | Rim hit | Hold for the same note an octave up |
+
+Looking up raises the flute through five notes of A minor pentatonic, so two players always fit together. You hear your own note at once. The server checks the holder, pitch and rate (12 notes a second), then relays it to everyone else. *Homewind* fades while people play and returns about six seconds after the last note.
+
+[ReedJam](../game/Source/Kinweave/ReedJam.cpp) holds one shared **morale**, from 0 to 1. It fills in 45 seconds while music plays near the fire with someone on foot nearby, and fades over three minutes. Extra players and extra notes add nothing. It lasts for the session and never reaches Rust. Full morale restores flight vigor 15% faster. Companions settle near their player from 0.5, and Pip sometimes bows beside the ball from 0.7. Pip drums along, and Moss whistles the last phrase back after 1.5 seconds of quiet.
+
+`python3 tools/make-instruments.py` regenerates the drum, flute and whistle recordings. The import command is in [import-instruments.py](../tools/import-instruments.py).
+
+### Walking and the camera
+
+With free hands the body turns towards travel. Holding the ball, a mat or an instrument faces it towards the camera, as does a throw or kick for half a second. Throws, kicks and mats always aim along the camera. The wheel zooms from 180 to 800 cm on foot and 420 to 1100 cm mounted, each remembered for the session. In `--split` it belongs to player 1.
+
+[UReedLocomotion](../game/Source/Kinweave/ReedLocomotion.cpp) sends sprint, facing and coyote time with each predicted move, so the server and client simulate the same thing. CMaNGOS trusts more of the client's reported movement and checks it afterwards. Here the server repeats each move, because a throw depends on exactly where the player stood. The legs are posed from the ground covered, which keeps planted feet still. They assume flat ground, so expect some mismatch on the Launch Ramp.
 
 ### Wind ambience
 

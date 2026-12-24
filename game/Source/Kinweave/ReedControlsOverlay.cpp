@@ -1440,7 +1440,7 @@ void SReedControlsOverlay::UpdateGameMenu()
     }
 
     const TCHAR* KeysStandard[NumMenuControlsRows] = {
-        TEXT("WASD / Mouse"),
+        TEXT("WASD / Mouse / Wheel"),
         TEXT("Space"),
         TEXT("E"),
         TEXT("H / D-pad Up"),
@@ -1464,12 +1464,12 @@ void SReedControlsOverlay::UpdateGameMenu()
         TEXT("Esc")
     };
     const TCHAR* Actions[NumMenuControlsRows] = {
-        TEXT("Move / Look"),
+        bAltKeys ? TEXT("Move / Look") : TEXT("Move / Look / Zoom"),
         TEXT("Jump / Wingbeat"),
-        TEXT("Interact (ball, mat, forage, mount)"),
+        TEXT("Interact (ball, mat, instrument, mount)"),
         TEXT("Call wyrm with horn (on foot)"),
         TEXT("Dismount wyrm"),
-        TEXT("Throw / Kick (Surge in flight)"),
+        TEXT("Throw / Kick / Play (Surge in flight)"),
         TEXT("Sprint (on foot) / Gust Surge"),
         TEXT("Character & Wyrm Pane"),
         TEXT("Toggle HUD cards"),
@@ -1557,19 +1557,31 @@ void SReedControlsOverlay::UpdateControlsChrome()
     }
     if (ControlLineTexts[1].IsValid())
     {
-        ControlLineTexts[1]->SetText(FText::FromString(
-            bAltKeys
-                ? TEXT("U Interact \u00b7 O Throw \u00b7 P Kick")
-                : TEXT("E Interact \u00b7 LMB Throw \u00b7 RMB Kick")));
+        const TCHAR* Hands = bAltKeys
+            ? TEXT("U Interact \u00b7 O Throw \u00b7 P Kick")
+            : TEXT("E Interact \u00b7 LMB Throw \u00b7 RMB Kick");
+        if (CachedState.Instrument == EReedHudInstrument::Drum)
+        {
+            Hands = bAltKeys
+                ? TEXT("O Drum \u00b7 P Rim \u00b7 U Put down")
+                : TEXT("LMB Drum \u00b7 RMB Rim \u00b7 E Put down");
+        }
+        else if (CachedState.Instrument == EReedHudInstrument::Flute)
+        {
+            Hands = bAltKeys
+                ? TEXT("Hold O / P Flute \u00b7 Look up for higher")
+                : TEXT("Hold LMB / RMB Flute \u00b7 Look up for higher");
+        }
+        ControlLineTexts[1]->SetText(FText::FromString(Hands));
     }
     if (ControlLineTexts[2].IsValid())
     {
         const TCHAR* OnFoot = bAltKeys
             ? TEXT("RCtrl Sprint \u00b7 N Call wyrm")
-            : TEXT("Shift Sprint \u00b7 H Call wyrm");
+            : TEXT("Shift Sprint \u00b7 H Call wyrm \u00b7 Wheel Zoom");
         const TCHAR* Riding = bAltKeys
             ? TEXT("RCtrl Surge \u00b7 M Dismount")
-            : TEXT("Shift Surge \u00b7 X Dismount");
+            : TEXT("Shift Surge \u00b7 X Dismount \u00b7 Wheel Zoom");
         ControlLineTexts[2]->SetText(FText::FromString(CachedState.bMounted ? Riding : OnFoot));
     }
 }

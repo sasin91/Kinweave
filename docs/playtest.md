@@ -23,7 +23,7 @@ For a return visit, run `KINWEAVE_DATA="/path/printed/earlier" tools/reedwake wo
 
 > Spend a few minutes here however you like. You can stop whenever you want.
 >
-> **Both players (separate windows):** Move with WASD. Look with the mouse. Hold LeftShift to Sprint on foot (or tap for Gust Surge in flight). Space jumps (or Wingbeat in flight). E interacts (picks up the ball, gathers reeds/forage even while mounted, picks up or places a rush mat, or mounts a wyrm). H calls your wyrm. X dismounts the wyrm. Left-click throws the ball. Right-click kicks a loose ball (or Gust Surge in flight). Tab opens the Character & Wyrm Pane. Esc closes the pane or opens the Game Menu.
+> **Both players (separate windows):** Move with WASD. Look with the mouse and zoom with the wheel. Hold LeftShift to Sprint on foot (or tap for Gust Surge in flight). Space jumps (or Wingbeat in flight). E interacts (picks up the ball, gathers reeds/forage even while mounted, picks up or places a rush mat, or mounts a wyrm). H calls your wyrm. X dismounts the wyrm. Left-click throws the ball. Right-click kicks a loose ball (or Gust Surge in flight). Tab opens the Character & Wyrm Pane. Esc closes the pane or opens the Game Menu.
 >
 > **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. Hold RCtrl to Sprint on foot (or tap for Gust Surge in flight). RightShift jumps (or Wingbeat in flight). U interacts. N calls your wyrm. M dismounts the wyrm. O throws. P kicks a loose ball. Backspace opens the Character & Wyrm Pane.
 >
@@ -45,6 +45,8 @@ Let players talk. If someone gets stuck, give just enough help to continue and r
 8. Note whether players spot the open northern bank and woven pennants on the Launch Cliff, mount a wyrm (`E`), dismount (`X`), and discover the fjord's ridge-lift ribbons and ascending mist-ring thermals without prompting.
 
 9. Does the first gatherer recognize where the reed went? Watch who weaves it, who notices the opening and what they do next. Record whether the pair tries the ball again, makes up a rule or simply moves on.
+
+10. Does anyone pick up the drum or flute unprompted? Watch for a player leaving a gap for the other, or for Moss's reply. Note whether anyone returns to the fire just to refill morale before flying.
 
 After free play, have one partner sound the horn and step away. Can the other tell where the wyrm will land? Try a call during the flute passage. Check whether both players can hear the signal and still hear the wind after it fades.
 

@@ -346,6 +346,7 @@ private:
     bool bLastOverlaySense = false;
     bool bLastOverlayTailDisc = false;
     bool bLastOverlayThermal = false;
+    uint8 LastOverlayInstrument = 0;
 #if WITH_EDITOR
     enum class ESmokePhase : uint8
     {

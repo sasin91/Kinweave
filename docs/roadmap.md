@@ -67,7 +67,9 @@ Start with one visible wake and a practice throw. Keep steering in the rider’s
 
 ## Camp experiment · [A place by the fire](game-design.md#a-place-by-the-fire)
 
-Try a free-form drum and flute exchange. Test whether a creature joining in makes the camp feel more welcoming, and whether a shared lift in morale changes play without becoming a pre-hunt routine. This is a proposal. The horn call and ambient score are already playable.
+**Implemented, awaiting playtest.** A drum, a flute, a campfire and a shared morale that fades. Test whether a creature joining in makes the camp feel more welcoming, and whether the small vigor boost changes play without becoming a pre-hunt routine. If it does, remove the boost first.
+
+Natural on-foot movement and wheel zoom landed alongside it. The owner tried the movement and approved the feel on 2026-12-24.
 
 ## Longer-term directions
 

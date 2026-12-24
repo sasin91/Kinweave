@@ -36,11 +36,19 @@ enum class EReedSaveStatus : uint8
     Connecting, Saving, Offline, Ready
 };
 
+enum class EReedHudInstrument : uint8
+{
+    None,
+    Drum,
+    Flute
+};
+
 struct FReedHudState
 {
     int32 PlayerSlot = 1;
     bool bUseSplitScreenKeys = false;
 
+    EReedHudInstrument Instrument = EReedHudInstrument::None;
     bool bMounted = false;
     float FlightSpeed = 0.f;
     float Vigor = 3.f;

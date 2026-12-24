@@ -294,6 +294,12 @@ void AReedPlayer::UpdateFlightOverlay(float DeltaSeconds)
             SaveStatus = CampBasket->IsSaving() ? EReedSaveStatus::Saving : EReedSaveStatus::Ready;
     }
 
+    EReedHudInstrument Instrument = EReedHudInstrument::None;
+    if (const AReedInstrument* Held = GetHeldInstrument())
+    {
+        Instrument = Held->GetKind() == EReedInstrumentKind::Flute ? EReedHudInstrument::Flute : EReedHudInstrument::Drum;
+    }
+
     HudUpdateCooldown = FMath::Max(0.f, HudUpdateCooldown - DeltaSeconds);
     const bool bDiscreteChanged = !bHasFlightOverlayState ||
         BasketSteps != LastBasketSteps || SaveStatus != LastSaveStatus ||
@@ -307,7 +313,8 @@ void AReedPlayer::UpdateFlightOverlay(float DeltaSeconds)
         bDiscoveredMatOnClay != bLastOverlayMat ||
         bSensedCurrent != bLastOverlaySense ||
         bDiscoveredTailwind != bLastOverlayTailDisc ||
-        bDiscoveredThermal != bLastOverlayThermal;
+        bDiscoveredThermal != bLastOverlayThermal ||
+        static_cast<uint8>(Instrument) != LastOverlayInstrument;
     const bool bSpeedChanged = (SpeedBucket != LastOverlaySpeed) && (HudUpdateCooldown <= 0.f);
     if (!bDiscreteChanged && !bSpeedChanged)
     {
@@ -330,10 +337,12 @@ void AReedPlayer::UpdateFlightOverlay(float DeltaSeconds)
     bLastOverlaySense = bSensedCurrent;
     bLastOverlayTailDisc = bDiscoveredTailwind;
     bLastOverlayThermal = bDiscoveredThermal;
+    LastOverlayInstrument = static_cast<uint8>(Instrument);
 
     FReedHudState State;
     State.PlayerSlot = (Slot == 2) ? 2 : 1;
     State.bUseSplitScreenKeys = IsSplitScreenGuest();
+    State.Instrument = Instrument;
     State.bMounted = bMounted;
     State.FlightSpeed = FlightSpeed;
     State.Vigor = Vigor;
