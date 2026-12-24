@@ -27,6 +27,7 @@
 #include "ReedClearing.h"
 #include "ReedControlsOverlay.h"
 #include "ReedCreature.h"
+#include "ReedBasket.h"
 #include "ReedForage.h"
 #include "ReedMat.h"
 #include "ReedWyrm.h"
@@ -225,8 +226,24 @@ void AReedPlayer::UpdateFlightOverlay(float DeltaSeconds)
     const FString WyrmName = CardWyrm ? CardWyrm->GetProfile().Name : FString();
     const bool bHasWyrm = (CardWyrm != nullptr);
 
+    if (!CampBasket.IsValid())
+    {
+        TActorIterator<AReedBasket> It(GetWorld());
+        if (It) CampBasket = *It;
+    }
+    int32 BasketSteps = 0;
+    EReedSaveStatus SaveStatus = EReedSaveStatus::Connecting;
+    if (CampBasket.IsValid())
+    {
+        BasketSteps = static_cast<int32>(CampBasket->GetStage());
+        if (CampBasket->IsOffline()) SaveStatus = EReedSaveStatus::Offline;
+        else if (CampBasket->IsConnected())
+            SaveStatus = CampBasket->IsSaving() ? EReedSaveStatus::Saving : EReedSaveStatus::Ready;
+    }
+
     HudUpdateCooldown = FMath::Max(0.f, HudUpdateCooldown - DeltaSeconds);
     const bool bDiscreteChanged = !bHasFlightOverlayState ||
+        BasketSteps != LastBasketSteps || SaveStatus != LastSaveStatus ||
         bMounted != bLastOverlayMounted ||
         VigorCharges != LastOverlayVigor ||
         bTailwind != bLastOverlayTailwind ||
@@ -246,6 +263,8 @@ void AReedPlayer::UpdateFlightOverlay(float DeltaSeconds)
 
     HudUpdateCooldown = 0.05f;
     bHasFlightOverlayState = true;
+    LastBasketSteps = BasketSteps;
+    LastSaveStatus = SaveStatus;
     bLastOverlayMounted = bMounted;
     LastOverlayVigor = VigorCharges;
     bLastOverlayTailwind = bTailwind;
@@ -281,6 +300,8 @@ void AReedPlayer::UpdateFlightOverlay(float DeltaSeconds)
         State.AgilityStat = Profile.AgilityStat;
         State.VigorStat = Profile.VigorStat;
     }
+    State.BasketSteps = BasketSteps;
+    State.SaveStatus = SaveStatus;
     State.bCompanionPlayed = bDiscoveredPlay;
     State.bPlacedMatOnClay = bDiscoveredMatOnClay;
     State.bSensedCurrent = bSensedCurrent;
@@ -1007,7 +1028,12 @@ void AReedPlayer::Tick(float DeltaSeconds)
         const bool bMovingOnFoot = (Forward > 0.1f || FMath::Abs(Right) > 0.1f);
         if (!bMovingOnFoot) bGamepadSprintToggled = false;
         const bool bWantedSprint = (bSprintKeyDown || bGamepadSprintToggled) && bMovingOnFoot;
-        if (!MountedWyrm && bWantedSprint != bSprinting && Scenario.IsEmpty())
+#if WITH_EDITOR
+        const bool bReadSprintInput = Scenario.IsEmpty();
+#else
+        constexpr bool bReadSprintInput = true;
+#endif
+        if (bReadSprintInput && !MountedWyrm && bWantedSprint != bSprinting)
         {
             SetSprinting(bWantedSprint);
         }
@@ -1330,26 +1356,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
     {
         if (MountedWyrm)
         {
-            // Keep Interact free while riding so players can gather forage/berries mid-flight.
-            AReedForage* NearestForage = nullptr;
-            double BestForageDist = 260.0;
-            const double ActorZ = GetActorLocation().Z;
-            for (TActorIterator<AReedForage> It(GetWorld()); It; ++It)
-            {
-                if (!It->bAvailable) continue;
-                const FVector ForageLoc = It->GetActorLocation();
-                if (FMath::Abs(ActorZ - ForageLoc.Z) > 280.0) continue;
-                const double Dist = FVector::Dist2D(GetActorLocation(), ForageLoc);
-                if (Dist <= BestForageDist)
-                {
-                    BestForageDist = Dist;
-                    NearestForage = *It;
-                }
-            }
-            if (NearestForage && NearestForage->TryGather(this))
-            {
-                NextPlayAt = Now + .25;
-            }
+            if (Mode->TryGather(this)) NextPlayAt = Now + .25;
             return;
         }
         if (HeldMat)
@@ -1367,19 +1374,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             Mode->OnPlay(Slot, TEXT("retrieve"), Ball);
             return;
         }
-        AReedForage* NearestForage = nullptr;
-        double BestForageDist = 200.0;
-        for (TActorIterator<AReedForage> It(GetWorld()); It; ++It)
-        {
-            if (!It->bAvailable) continue;
-            const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
-            if (Dist <= BestForageDist)
-            {
-                BestForageDist = Dist;
-                NearestForage = *It;
-            }
-        }
-        if (NearestForage && NearestForage->TryGather(this))
+        if (Mode->TryWeave(this) || Mode->TryGather(this))
         {
             NextPlayAt = Now + .25;
             return;
@@ -1526,30 +1521,15 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             {
                 Action = TEXT("retrieve");
             }
-            else
+            else if (Mode->TryGather(this))
             {
-                AReedForage* NearestForage = nullptr;
-                double BestDist = 200.0;
-                for (TActorIterator<AReedForage> It(GetWorld()); It; ++It)
-                {
-                    if (!It->bAvailable) continue;
-                    const double Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
-                    if (Dist <= BestDist)
-                    {
-                        BestDist = Dist;
-                        NearestForage = *It;
-                    }
-                }
-                if (NearestForage && NearestForage->TryGather(this))
-                {
-                    NextPlayAt = Now + .25;
-                    return;
-                }
+                NextPlayAt = Now + .25;
+                return;
             }
         }
         break;
     case EReedIntent::Throw:
-        if (Ball->TryThrow(this)) Action = TEXT("throw");
+        if (Ball->TryThrow(this, Mode->GetBasket())) Action = TEXT("throw");
         break;
     case EReedIntent::Kick:
         if (Ball->TryKick(this)) Action = TEXT("kick");
@@ -1593,6 +1573,62 @@ void AReedPlayer::SmokeStep()
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
+    }
+
+    if (Scenario.StartsWith(TEXT("basket-")))
+    {
+        TActorIterator<AReedBasket> It(GetWorld());
+        if (!It) return;
+        const EReedBasketStage Stage = It->GetStage();
+        if (LastBasketStage != static_cast<int32>(Stage))
+        {
+            LastBasketStage = static_cast<int32>(Stage);
+            UE_LOG(LogTemp, Display, TEXT("ReedTest basket=%s"), *UEnum::GetValueAsString(Stage));
+        }
+
+        const bool bSolo = Scenario == TEXT("basket-solo");
+        const bool bGather = Stage == EReedBasketStage::Empty && (bSolo || Scenario == TEXT("basket-gather"));
+        const bool bWeave = Stage == EReedBasketStage::Gathered && (bSolo || Scenario == TEXT("basket-weave"));
+        bHasSmokeMovePoint = bGather || bWeave;
+        if (bHasSmokeMovePoint)
+        {
+            SmokeMovePoint = bGather ? FVector(1580, -420, 0) : It->GetActorLocation();
+            if (FVector::Dist2D(GetActorLocation(), SmokeMovePoint) <= 165.0 && ++PhaseTicks % 4 == 0)
+            {
+                Interact();
+                if (!It->IsConnected() && !It->IsOffline())
+                {
+                    UE_LOG(LogTemp, Display, TEXT("ReedTest basket-paused"));
+                }
+            }
+        }
+        else if (Stage == EReedBasketStage::Woven && Scenario == TEXT("basket-kick"))
+        {
+            PC->SetControlRotation((It->GetActorLocation() - Ball->GetActorLocation()).Rotation());
+            if (++Samples == 8) Kick();
+            if (Samples == 38) UE_LOG(LogTemp, Display, TEXT("ReedTest kick-finished"));
+        }
+        else if (Stage >= EReedBasketStage::Woven &&
+            (bSolo || Scenario == TEXT("basket-toss") || Scenario == TEXT("basket-miss")))
+        {
+            if (Current == Slot)
+            {
+                SmokeMoveTarget.Reset();
+                const double Yaw = (It->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+                PC->SetControlRotation(FRotator(0, Yaw + (Scenario == TEXT("basket-miss") ? 45 : 0), 0));
+                if (++Samples == 9) ThrowBall();
+            }
+            else if (Samples == 0)
+            {
+                SmokeMoveTarget = Ball;
+                if (FVector::Dist2D(GetActorLocation(), Ball->GetActorLocation()) < 185.) Interact();
+            }
+            else if (++Samples == 40)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest toss-finished"));
+            }
+        }
+        return;
     }
 
     if (Scenario == TEXT("locomotion"))

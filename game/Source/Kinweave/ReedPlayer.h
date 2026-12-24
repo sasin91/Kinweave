@@ -4,6 +4,8 @@
 #include "GameFramework/Character.h"
 #include "ReedPlayer.generated.h"
 
+enum class EReedSaveStatus : uint8;
+class AReedBasket;
 class AReedMat;
 class AReedWyrm;
 class SReedControlsOverlay;
@@ -233,6 +235,9 @@ private:
     bool bLastOverlayHasWyrm = false;
     FString LastOverlayWyrmName;
     int32 LastOverlaySpeed = -1;
+    TWeakObjectPtr<AReedBasket> CampBasket;
+    EReedSaveStatus LastSaveStatus{};
+    int32 LastBasketSteps = -1;
     bool bLastOverlayPlay = false;
     bool bLastOverlayMat = false;
     bool bLastOverlaySense = false;
@@ -284,6 +289,7 @@ private:
     FString Scenario, LastResponse[2];
     int32 Samples = 0;
     int32 LastHolder = -1;
+    int32 LastBasketStage = -1;
     bool bSawFlight = false;
     ESmokePhase SmokePhase = ESmokePhase::WaitPlayers;
     int32 PhaseTicks = 0;

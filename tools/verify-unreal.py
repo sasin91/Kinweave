@@ -618,6 +618,99 @@ def test_locomotion_m6():
             print("Reedwake locomotion M6 smoke test passed", flush=True)
 
 
+def test_basket_m7():
+    """One gather, a handoff during an outage, a returning player and a new use for the ball."""
+    gathered = "ReedTest basket=EReedBasketStage::Gathered"
+    woven = "ReedTest basket=EReedBasketStage::Woven"
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(name="basket-rust")
+            port = read_rust_port(rust)
+            host, address = session.server(0, port, name="basket-server")
+            first = session.client(address, "basket-first", "basket-gather")
+            wait_for(first, gathered)
+            committed(world, 1, [0, 0])
+            assert read_save(world)["state"]["basket"] == "gathered"
+
+            stop(rust[0])
+            wait_for(host, "Reconnecting to")
+            second = session.client(address, "basket-second", "basket-weave")
+            wait_for(second, gathered)
+            wait_for(second, "ReedTest basket-paused")
+            assert_absent(second[1], (woven,))
+            rust = session.backend(port, "basket-restart")
+            wait_for(host, "Reedwake ready at revision 1")
+            for peer in (first, second):
+                wait_for(peer, woven)
+            committed(world, 2, [0, 0])
+            save = read_save(world)
+            assert save["state"]["basket"] == "woven"
+            assert [p["last"]["action"] for p in save["players"]] == ["gather", "weave"]
+            assert_no_skipped_saves(host[1])
+            for peer in (first, second, host):
+                stop(peer[0])
+
+            host, address = session.server(2, port, name="basket-return")
+            kicker = session.client(address, "basket-kicker", "basket-kick")
+            wait_for(kicker, woven)
+            wait_for(kicker, "ReedTest kick-finished")
+            committed(world, 3, [1, 0])
+            assert read_save(world)["players"][0]["last"]["action"] == "kick"
+            assert read_save(world)["state"]["basket"] == "woven"
+            assert_absent(host[1], ("ReedBasket seeds",))
+            assert_no_skipped_saves(host[1])
+            for peer in (kicker, host):
+                stop(peer[0])
+
+            # Start each attempt with the physical ball back at spawn.
+            host, address = session.server(3, port, name="basket-wide")
+            miss = session.client(address, "basket-miss", "basket-miss")
+            wait_for(miss, "ReedTest toss-finished")
+            committed(world, 5, [2, 0])
+            assert read_save(world)["state"]["basket"] == "woven"
+            assert_absent(host[1], ("ReedBasket seeds",))
+            assert_no_skipped_saves(host[1])
+            for peer in (miss, host):
+                stop(peer[0])
+
+            scored = "ReedTest basket=EReedBasketStage::Scored"
+            host, address = session.server(5, port, name="basket-shot")
+            watcher = session.client(address, "basket-watcher", "basket-watch")
+            wait_for(watcher, woven)
+            shooter = session.client(address, "basket-shooter", "basket-toss")
+            for peer in (host, watcher, shooter):
+                wait_for(peer, "ReedBasket seeds")
+            for peer in (watcher, shooter):
+                wait_for(peer, scored)
+            committed(world, 8, [2, 2])
+            save = read_save(world)
+            assert save["state"]["basket"] == "scored"
+            assert save["players"][1]["last"]["action"] == "score"
+            assert_no_skipped_saves(host[1])
+            for peer in (shooter, watcher, host, rust):
+                stop(peer[0])
+
+            # A second goal still scatters seeds. Only retrieve and throw advance the revision.
+            session.backend(port, "basket-reload")
+            host, address = session.server(8, port, name="basket-replay")
+            replay = session.client(address, "basket-repeat", "basket-toss")
+            wait_for(replay, scored)
+            wait_for(replay, "ReedBasket seeds")
+            wait_for(replay, "ReedTest toss-finished")
+            committed(world, 10, [2, 2])
+            assert read_save(world)["state"]["basket"] == "scored"
+            assert_no_skipped_saves(host[1])
+
+            solo = session.unreal("basket-offline", "/Engine/Maps/Entry", "-game",
+                                  "-KinweaveOffline", "-ReedTest=basket-solo")
+            wait_for(solo, gathered)
+            wait_for(solo, woven)
+            wait_for(solo, scored)
+            assert read_save(world)["revision"] == 10
+            assert_absent(solo[1], ("Reedwake ready at", "Reconnecting to"))
+
+
 def main():
     suites = {
         "persistence": test_persistence,
@@ -629,6 +722,7 @@ def main():
         "current_m4": test_current_m4,
         "windriding": test_windriding,
         "locomotion_m6": test_locomotion_m6,
+        "basket_m7": test_basket_m7,
     }
     requested = sys.argv[1:] or list(suites)
     unknown = [name for name in requested if name not in suites]

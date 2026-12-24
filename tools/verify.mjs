@@ -183,6 +183,72 @@ async function verify() {
     console.log('Passed concurrent play, rejection, retries, reconnection, crash and write recovery, session cap, sense_current and shutdown.');
 }
 
+async function verifyBasket() {
+    await start();
+    const [a, b] = await Promise.all([connect(), connect()]);
+    const { state, next, revision } = a.snapshot;
+    const score = { player: 'p1', action: 'score' };
+    assert.equal(state.basket, 'empty');
+    assert.equal((await a.observe(next.p1, score)).code, 'invalid_basket_stage');
+    assert.equal((await a.observe(next.p1, { player: 'p1', action: 'weave' })).code, 'invalid_basket_stage');
+    assert.equal((await a.observe(next.p1, { ...pip, action: 'gather' })).code, 'invalid_command');
+
+    // Both seats saw an empty basket. The other gatherer can still weave with the same sequence.
+    const [one, two] = await Promise.all([
+        a.observe(next.p1, { player: 'p1', action: 'gather' }),
+        b.observe(next.p2, { player: 'p2', action: 'gather' }),
+    ]);
+    const [gatherer, weaver, ack, rejected] = one.type === 'ack' ? ['p1', 'p2', one, two] : ['p2', 'p1', two, one];
+    checkAck(ack, gatherer, next[gatherer]);
+    assert.equal(rejected.code, 'invalid_basket_stage');
+    const gather = { player: gatherer, action: 'gather' };
+    const weave = { player: weaver, action: 'weave' };
+    await checkEvents(a, b, 1);
+    assert.deepEqual(a.events[0], { type: 'event', revision: revision + 1, play: gather, event: { basket: 'gathered' } });
+    await stop('SIGKILL');
+
+    await start();
+    const [visitor, partner] = await Promise.all([connect(), connect()]);
+    assert.deepEqual(visitor.snapshot.state, { ...state, basket: 'gathered' });
+    assert.deepEqual(visitor.snapshot.next, { ...next, [gatherer]: next[gatherer] + 1 });
+    checkAck(await visitor.observe(next[gatherer], gather), gatherer, next[gatherer], true);
+    assert.equal((await visitor.observe(visitor.snapshot.next.p1, score)).code, 'invalid_basket_stage');
+    checkAck(await partner.observe(next[weaver], weave), weaver, next[weaver]);
+    await checkEvents(visitor, partner, 1);
+    assert.deepEqual(visitor.events[0], { type: 'event', revision: revision + 2, play: weave, event: { basket: 'woven' } });
+    await stop('SIGTERM');
+
+    await start();
+    const returned = await connect();
+    assert.deepEqual(returned.snapshot.state, { ...state, basket: 'woven' });
+    assert.equal(returned.snapshot.revision, revision + 2);
+    checkAck(await returned.observe(next[weaver], weave), weaver, next[weaver], true);
+    assert.equal((await returned.observe(next[weaver] + 1, weave)).code, 'invalid_basket_stage');
+    assert.deepEqual(await returned.sync(), returned.snapshot);
+    assert.deepEqual(returned.events, []);
+
+    // The throw and the ball entering the basket are separate observations.
+    const spectator = await connect();
+    const shot = returned.snapshot.next.p1;
+    checkAck(await returned.observe(shot, pip), 'p1', shot);
+    checkAck(await returned.observe(shot + 1, score), 'p1', shot + 1);
+    await checkEvents(returned, spectator, 2);
+    assert.deepEqual(returned.events[0].play, pip);
+    assert.deepEqual(returned.events[1], { type: 'event', revision: revision + 4, play: score, event: { basket: 'scored' } });
+    await stop('SIGKILL');
+
+    await start();
+    const home = await connect();
+    assert.deepEqual(home.snapshot.state, { ...state, basket: 'scored' });
+    assert.equal(home.snapshot.revision, revision + 4);
+    checkAck(await home.observe(shot + 1, score), 'p1', shot + 1, true);
+    assert.equal((await home.observe(shot + 2, score)).code, 'invalid_basket_stage');
+    assert.deepEqual(await home.sync(), home.snapshot);
+    assert.deepEqual(home.events, []);
+    await stop('SIGTERM');
+    console.log('Passed First Basket contention, handoff, shot, restart at each step and retries without bond changes.');
+}
+
 async function get(path) {
     const response = await fetch(`http://${address}${path}`, { signal: AbortSignal.timeout(2000) });
     assert.equal(response.status, 200);
@@ -246,6 +312,7 @@ async function load() {
 try {
     await verify();
     if (process.argv.includes('--load')) await load();
+    await verifyBasket();
 } finally {
     if (server?.pid && server.exitCode === null && server.signalCode === null) {
         server.kill('SIGKILL');

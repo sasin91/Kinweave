@@ -31,6 +31,11 @@ struct FReedMenuCallbacks
     TFunction<void()> OnExitGame;
 };
 
+enum class EReedSaveStatus : uint8
+{
+    Connecting, Saving, Offline, Ready
+};
+
 struct FReedHudState
 {
     int32 PlayerSlot = 1;
@@ -53,6 +58,8 @@ struct FReedHudState
     int32 AgilityStat = 8;
     int32 VigorStat = 8;
 
+    int32 BasketSteps = 0;
+    EReedSaveStatus SaveStatus = EReedSaveStatus::Connecting;
     bool bCompanionPlayed = false;
     bool bPlacedMatOnClay = false;
     bool bSensedCurrent = false;
@@ -94,6 +101,7 @@ private:
 
     static constexpr int32 NumControlLines = 3;
     static constexpr int32 NumTrackerItems = 5;
+    static constexpr int32 NumBasketSteps = 3;
     static constexpr int32 NumStatBars = 4;
     static constexpr int32 NumVigorOrbs = 3;
     static constexpr int32 NumMenuControlsRows = 9;
@@ -102,6 +110,7 @@ private:
 
     TSharedRef<SWidget> BuildControlsChrome();
     TSharedRef<SWidget> BuildTrackerChrome();
+    TSharedRef<SWidget> BuildBasketTimeline();
     TSharedRef<SWidget> BuildCharacterPane();
     TSharedRef<SWidget> BuildFlightBar();
     TSharedRef<SWidget> BuildGameMenu();
@@ -160,6 +169,9 @@ private:
     FButtonStyle MenuSmallButtonStyle;
     FSlateRoundedBoxBrush SheenBrush;
     FSlateRoundedBoxBrush DividerBrush;
+    FSlateRoundedBoxBrush BasketEmptyBrush;
+    FSlateRoundedBoxBrush BasketCurrentBrush;
+    FSlateRoundedBoxBrush BasketDoneBrush;
     FSlateRoundedBoxBrush KeycapBrush;
     FSlateRoundedBoxBrush TraitPillBrush;
     FSlateRoundedBoxBrush CurrentSensePillBrush;
@@ -188,6 +200,13 @@ private:
     TSharedPtr<STextBlock> ControlLineTexts[NumControlLines];
 
     // Top-right activity tracker.
+    TSharedPtr<STextBlock> BasketCountText;
+    TSharedPtr<SBorder> SaveBadge;
+    TSharedPtr<STextBlock> SaveBadgeText;
+    TSharedPtr<SBorder> BasketBoxes[NumBasketSteps];
+    TSharedPtr<STextBlock> BasketChecks[NumBasketSteps];
+    TSharedPtr<STextBlock> BasketLabels[NumBasketSteps];
+    TSharedPtr<STextBlock> BasketKeys[NumBasketSteps];
     TSharedPtr<STextBlock> TrackerCountText;
     TSharedPtr<STextBlock> TrackerGlyphTexts[NumTrackerItems];
     TSharedPtr<STextBlock> TrackerLabelTexts[NumTrackerItems];

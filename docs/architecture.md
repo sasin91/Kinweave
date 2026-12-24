@@ -6,7 +6,7 @@ The Laravel Rust application in `web/` has a dedicated local entry point, `clear
 
 **ADR 1 · Split authority by timescale.** The Unreal server owns movement, possession, collisions, live reactions and player input validation. Clients send intent to Unreal. Rust owns the single Kinweave world, Reedwake region, fixed partner identities, traits, learned responses, bonds and command receipts. Unreal caches those profiles and reports observed play. Rust checks the pairing, action, personality and learning prerequisites. It cannot verify that a collision occurred. The local harness stands in for a trusted server. No accounts or browser access. Keep the port private until there is server authentication.
 
-**ADR 2 · One writer.** One Tokio task owns both creatures. HTTP handlers share a Laravel container service with a bounded command sender, latest committed snapshot and event channel. Process play on arrival. Use a 100 ms monotonic pulse to measure scheduling drift, skip missed pulses and never award time-based progress. There is no physics loop in Rust. See [verification](verification.md).
+**ADR 2 · One writer.** One Tokio task owns both creatures and the shared basket stage. HTTP handlers share a Laravel container service with a bounded command sender, latest committed snapshot and event channel. Process play on arrival. Use a 100 ms monotonic pulse to measure scheduling drift, skip missed pulses and never award time-based progress. There is no physics loop in Rust. See [verification](verification.md).
 
 **ADR 3 · One small durable snapshot.** Keep state and the last receipt per player together in versioned JSON. Lock the data directory for a single writer. On a blocking worker, sync a temporary file, replace the snapshot by rename and sync its parent. Publish and acknowledge only after success. This keeps restart recovery independent of other starter services. It trades write throughput for a simple commit boundary. Reconsider storage if the world outgrows this fixed roster.
 
@@ -34,6 +34,20 @@ Connect a trusted local process to `ws://127.0.0.1:8787/api/clearing`. Use UTF-8
 - Retry the same sequence and body after an uncertain result. An identical latest retry gets its original acknowledgement with duplicate set. Reuse with changed content, older sequences and gaps are rejected. Validation errors consume no sequence.
 - Replace state on every snapshot. Apply events in revision order. If a revision is missing, sync. A slow reader that overruns the event ring gets a fresh snapshot. There is no event history to replay.
 - An `error` carries a code. Retry `busy` with backoff. On other errors inspect the current snapshot before deciding what to do. Disconnects leave committed memories intact.
+
+### Shared camp story
+
+Think of the basket as a persistent change to a TrinityCore map object. The Unreal server checks the acting pawn, local reach and available forage or basket. Rust owns one stage for the region, shared across both seats. An observation uses the same per-seat sequence as creature play. Example with two fresh seats, one message at a time after the preceding commit.
+
+```json
+{"type":"observe","sequence":1,"play":{"player":"p1","action":"gather"}}
+{"type":"observe","sequence":1,"play":{"player":"p2","action":"weave"}}
+{"type":"observe","sequence":2,"play":{"player":"p1","action":"score"}}
+```
+
+Snapshots include `state.basket`. Only `empty → gathered → woven → scored` is legal. Either seat may do any step. The example omits creature play. In-game the scorer’s retrieve and throw also use sequence numbers. A basket event carries `event.basket` with the new stage. Adding creature fields fails validation. An out-of-order action returns `invalid_basket_stage` without consuming a sequence. Clients see the result through Unreal replication after a committed event or snapshot. Forage respawn, the outgoing ball and cosmetic seed bursts stay in Unreal.
+
+The bridge permits one pending basket action across the two seats. Unreal validates the descending throw and holds at most one scorer until earlier observations settle. Only the first goal needs a save. Additional goals can scatter seeds without another story write. Before the first gather, a disconnected bridge leaves the bundle available. If connectivity fails after pickup, the bundle still respawns after eight seconds. Wait for resync and retry if the stage has not changed. Explicit offline mode is session-only. The first write upgrades an older v1 file in place, treating a missing basket as empty. A woven basket resumes at 2/3. Rebuild both ends together and back up the save before downgrading.
 
 ## Recovery
 

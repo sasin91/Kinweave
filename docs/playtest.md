@@ -44,6 +44,10 @@ Let players talk. If someone gets stuck, give just enough help to continue and r
 7. Note whether either player discovers `sense_current` along the shallow river—and whether they use the creature's warning, ford guidance or drifting reed forage highlight after learning it.
 8. Note whether players spot the open northern bank and woven pennants on the Launch Cliff, mount a wyrm (`E`), dismount (`X`), and discover the fjord's ridge-lift ribbons and ascending mist-ring thermals without prompting.
 
+9. Does the first gatherer recognize where the reed went? Watch who weaves it, who notices the opening and what they do next. Record whether the pair tries the ball again, makes up a rule or simply moves on.
+
+For a separate **return visit**, stop after gathering with `First Basket · gathered` visible in the private harness. Restart the world and Unreal, then let a different visitor explore. Do they understand that someone left a strand for them? Check for two marked boxes after weaving. Retrieve the ball with E, wait for it to lift, face the basket from a few metres away and left-click. A kick or a wide throw should leave the timeline at 2/3. A basket should scatter seeds, check the last box for both partners and restore at 3/3 after a restart. Keep this directed check separate from free play.
+
 Ask each player separately **“What did you think would happen on that last pass?”** and **“What would you try if you came back?”** Let them name what mattered.
 
 If the contrast was unseen, optionally run a separate directed check in a fresh world. Have the second player kick first. Restart just the Unreal windows to reset the ball. Have the same player retrieve at spawn, then throw once the inspection is saved. Keep prompted results separate from discoveries. A skipped save makes the learning check inconclusive.

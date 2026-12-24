@@ -2,7 +2,7 @@
 
 ## Unreal network test
 
-Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specific suite names: `persistence`, `split`, `dual`, `latency`, `pip_tap`, `clearing_m3`, `current_m4`, `windriding`, `locomotion_m6`). Each suite uses its own ephemeral Rust world, disposable ports and headless Unreal processes on loopback. Logs go to `game/Saved/ReedTest/`.
+Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specific suite names: `persistence`, `split`, `dual`, `latency`, `pip_tap`, `clearing_m3`, `current_m4`, `windriding`, `locomotion_m6`, `basket_m7`). Each suite uses its own ephemeral Rust world, disposable ports and headless Unreal processes on loopback. Logs go to `game/Saved/ReedTest/`.
 
 - **`persistence`:** Passed on Linux with Unreal 5.9.0. Both clients observed the same holder and Moss inspecting. Restarting Rust restored revision 1 without releasing the ball. Disconnecting the holder released it. The returning player kicked and both clients observed the ball move and Moss chase. Restarting Unreal restored revision 2. Both clients then saw Pip nudge and chase a throw. The final save held two memories per creature at revision 4, with zero `"Skipped unsaved observation"` log lines on both servers and no `ReedTest p2 crouch` or `ReedTest p2 tap` lines (Moss unchanged).
 - **`split` (Milestone 1 — passed):** Runs one headless process with `-KinweaveSplitScreen` and `-ReedTest=split`. Verified both local players joined (`Joined p1`, `Joined p2`), agreed on the initial contest winner (`1`), completed a bidirectional pass (`ReedTest p1 pass-complete`, `ReedTest p2 pass-complete`), logged guest removal while holding (`ReedTest split-guest-removed`), recovered the dropped ball with `p1` (`ReedTest p1 recovered-after-drop`), had zero skipped saves and committed revision 6.
@@ -13,6 +13,7 @@ Run `tools/reedwake build` then `python3 tools/verify-unreal.py` (or pass specif
 - **`current_m4` (Milestone 4 — passed):** Runs two phases against a disposable Rust world. Phase A (`-ReedTest=current-sense`) verified `ReedTest jumped`, `ReedTest p1 sense_current`, `ReedTest current-sense-learned`, zero skipped saves and durable persistence of `"sense_current"` in Pip's `memories` at revision 2. Phase B restarted the server at revision 2 (`-ReedTest=current-use`) and verified `ReedTest p1 guide`, `ReedTest ford-crossing`, `ReedTest forage-gathered`, `ReedTest p1 warn`, `ReedTest surge-warn` and zero skipped saves.
 - **`windriding` (Milestone 5 & 5.5 — passed):** Runs one server at revision `0` and one client (`-ReedTest=windriding`) against a fresh Rust world. Verified unified `E` mount and dedicated `X` (`Dismount()`) dismount, `ReedTest wyrm-mounted`, `ReedTest wyrm-launched`, `ReedTest wyrm-tailwind`, `ReedTest wyrm-thermal-lift`, `ReedTest wyrm-gust-surge`, `ReedTest wyrm-dash-quirk=aero-barrel-roll` (Sora's helical barrel roll), `ReedTest wyrm-auto-landed` (idle glide to perched) and `ReedTest wyrm-dismounted`, with zero `"Skipped unsaved observation"` lines and `reedwake-v1.json` untouched at revision `0` (flight physics stay in Unreal).
 - **`locomotion_m6` (Milestone 6 — passed):** Runs one server at revision `0` and one client (`-ReedTest=locomotion`) against a fresh Rust world. Verified ground sprint (`ReedTest sprint-speed-ok` at `>= 600 cm/s`), jump/landing recovery (`ReedTest jump-land-ok`) and `ReturnToClearing()` teleport (`ReedTest returned-to-clearing`), with zero `"Skipped unsaved observation"` lines and `reedwake-v1.json` untouched at revision `0`.
+- **`basket_m7` (Milestone 7)** passed. Player 1 gathered a reed, Rust stopped and player 2 joined while weaving was paused. After reconnect both saw the woven basket at revision 2. A kick and a wide throw left it woven. Player 2 sank the next shot. Both clients saw seeds and the scored stage at revision 8. After restarting Rust and Unreal, player 1 scored again. Only the pickup and throw advanced the revision to 10 and bonds stayed at [2, 2]. The offline solo run completed all three steps without changing the save. A separate solo run also scored at a 30 FPS cap.
 
 A separate Vulkan run captured [the connected client view](reedwake.png). The test invokes the same Blueprint-callable actions as the input bindings. Live-display two-player control feel, physical gamepad hardware (no physical controller was connected on the test host), WAN play and a packaged dedicated server remain unverified.
 
@@ -32,18 +33,19 @@ Omit `--load` for the functional checks. The [harness](../tools/verify.mjs) star
 - A disconnected subscriber catches up with the opening snapshot. Explicit sync agrees. After `SIGKILL` the saved bonds and latest receipts survive.
 - Blocking creation of the temporary save file stops the server without a success acknowledgement. Restart restores the previous snapshot.
 - Browser origins get HTTP 403. The native Unreal loopback handshake succeeds. The 65th simultaneous WebSocket gets HTTP 503. With 64 open sessions, `SIGTERM` exits successfully.
+- Simultaneous gathers commit once. The other player can weave after a crash. The harness reports a throw and score separately and retries each story step across restarts. A second score cannot advance the story or add bond.
 
-The 12 Rust unit tests also cover `sense_current` learning and validation rules, concurrent retries, a full 32-command queue, draining after the caller disconnects, a subscriber 17 events behind, exclusive access, invalid saves and failed commits. Two starter HTTP tests passed against an isolated PostgreSQL 18.7 cluster. Formatting, Clippy with warnings denied, frontend type checking, lint and asset build passed.
+The 18 Rust unit tests also cover old v1 basket defaults, solo completion, invalid receipts, `sense_current` learning and validation rules, concurrent retries, a full 32-command queue, draining after the caller disconnects, a subscriber 17 events behind, exclusive access, invalid saves and failed commits. Two starter HTTP tests passed against an isolated PostgreSQL 18.7 cluster. Formatting, Clippy with warnings denied, frontend type checking, lint and asset build passed.
 
-## Local sample · 2026-12-23
+## Local sample · 2026-12-24
 
 Linux x86-64, Ryzen 7 9800X3D, Btrfs, Rust 1.100.1 debug build, Node 26.15.1. In a fresh process, two sockets each sent one observation every 100 ms while an HTTP probe requested `/up` at the same rate. Both sockets saw all 100 events. Each command waited for durable acknowledgement before its player's next command.
 
 | Round trip | Samples | Median | p95 | Max |
 | --- | ---: | ---: | ---: | ---: |
-| Observation to acknowledgement | 100 | 5.93 ms | 11.22 ms | 11.40 ms |
-| HTTP health probe | 50 | 0.40 ms | 0.54 ms | 0.78 ms |
+| Observation to acknowledgement | 100 | 10.84 ms | 12.00 ms | 17.39 ms |
+| HTTP health probe | 50 | 0.60 ms | 0.76 ms | 0.79 ms |
 
-Over 5.00 seconds, server CPU averaged 0.8% of one core. Peak resident memory was 48.02 MiB. CPU uses Linux `/proc` user and system ticks, and memory uses the process high-water mark. The region reported 50 scheduling pulses, zero skipped and 1.924 ms maximum lateness through `/api/metrics`.
+Over 5.00 seconds, server CPU averaged 1.2% of one core. Peak resident memory was 48.19 MiB. CPU uses Linux `/proc` user and system ticks, and memory uses the process high-water mark. The region reported 50 scheduling pulses, zero skipped and 1.985 ms maximum lateness through `/api/metrics`.
 
-These figures describe one local run. Storage latency and host load can change them. The pulse measures scheduling in Rust. The measurements exclude Unreal and say little about sustained capacity.
+These figures describe one local run. Storage latency and host load can change them. The pulse measures scheduling in Rust. Concurrent Unreal checks shared this host. The measurements exclude Unreal and say little about sustained capacity.

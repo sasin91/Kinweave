@@ -6,7 +6,14 @@
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
+#include "ReedBasket.h"
+#include "ReedPlayer.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+    constexpr float AirDamping = 0.65f;
+}
 
 AReedBall::AReedBall()
 {
@@ -24,7 +31,7 @@ AReedBall::AReedBall()
     Sphere->SetCollisionProfileName(TEXT("PhysicsActor"));
     Sphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
     Sphere->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-    Sphere->SetLinearDamping(0.65f);
+    Sphere->SetLinearDamping(AirDamping);
     Sphere->SetAngularDamping(1.3f);
     Sphere->SetUseCCD(true);
     Sphere->SetSimulatePhysics(true);
@@ -77,6 +84,7 @@ bool AReedBall::TryRetrieve(APawn* Pawn)
         return false;
     }
 
+    ShotBasket.Reset();
     Sphere->SetSimulatePhysics(false);
     if (!AttachToActor(Pawn, FAttachmentTransformRules::SnapToTargetNotIncludingScale))
     {
@@ -102,16 +110,38 @@ void AReedBall::DropIfHeldBy(APawn* Pawn)
     }
 }
 
-bool AReedBall::TryThrow(APawn* Pawn)
+bool AReedBall::TryThrow(AReedPlayer* Player, AReedBasket* Basket)
 {
-    if (!HasAuthority() || !Pawn || GetHolder() != Pawn || RaiseAt > 0)
+    if (!HasAuthority() || !Player || GetHolder() != Player || RaiseAt > 0) return false;
+
+    DropIfHeldBy(Player);
+    Sphere->SetLinearDamping(AirDamping); // A held ball can still have the damping of a rush mat.
+    const double Pitch = FRotator::NormalizeAxis(Player->GetControlRotation().Pitch);
+    const double Yaw = Player->GetActorRotation().Yaw;
+    FVector Velocity = FRotator(FMath::Clamp(Pitch + 22.0, 5.0, 55.0), Yaw, 0).Vector() * 1120.0;
+    if (Basket && Basket->GetStage() >= EReedBasketStage::Woven)
     {
-        return false;
+        ShotBasket = Basket;
+        ShooterSlot = Player->Slot;
+        PreviousPosition = GetActorLocation();
+
+        // A facing toss gets a high arc. Once released, only Chaos moves the ball.
+        const FVector ToRim = Basket->RimCenter() - Player->GetActorLocation();
+        const double Distance = ToRim.Size2D();
+        const double Angle = FRotator::NormalizeAxis(Yaw - ToRim.Rotation().Yaw);
+        if (Distance >= 200.0 && Distance <= 1050.0 && FMath::Abs(Angle) <= 12.0
+            && Pitch >= -25.0 && Pitch <= 20.0 && FMath::Abs(ToRim.Z) < 150.0)
+        {
+            // Solve for launch velocity under gravity and linear drag. Keep some lateral aim error.
+            const double Time = 0.9 + Distance * 0.0007;
+            constexpr double Drag = AirDamping;
+            const double Travel = (1.0 - FMath::Exp(-Drag * Time)) / Drag;
+            const FVector Terminal(0, 0, GetWorld()->GetGravityZ() / Drag);
+            const FVector Offset = Player->GetActorRightVector() * (Angle * 1.8);
+            Velocity = (Basket->RimCenter() + Offset - PreviousPosition - Terminal * Time) / Travel + Terminal;
+        }
     }
-    DropIfHeldBy(Pawn);
-    const double Pitch = FMath::Clamp(FRotator::NormalizeAxis(Pawn->GetControlRotation().Pitch) + 22.0, 5.0, 55.0);
-    const FVector Aim = FRotator(Pitch, Pawn->GetActorRotation().Yaw, 0).Vector();
-    Sphere->AddImpulse(Aim * 1120.0, NAME_None, true);
+    Sphere->AddImpulse(Velocity, NAME_None, true);
     return true;
 }
 
@@ -121,6 +151,7 @@ bool AReedBall::TryKick(APawn* Pawn)
     {
         return false;
     }
+    ShotBasket.Reset();
     const FVector Direction = Pawn->GetActorForwardVector();
     const FVector TargetVelocity = Direction * 960.0 + FVector::UpVector * 195.0;
     Sphere->AddImpulse(TargetVelocity - Sphere->GetPhysicsLinearVelocity(), NAME_None, true);
@@ -152,6 +183,7 @@ bool AReedBall::TryCompanionTap(AActor* Companion, const FVector& ReturnPoint)
     {
         return false;
     }
+    ShotBasket.Reset();
     const FVector ToReturn(ReturnPoint.X - GetActorLocation().X, ReturnPoint.Y - GetActorLocation().Y, 0.0);
     const FVector Dir = ToReturn.IsNearlyZero(10.0)
         ? FVector(Companion->GetActorForwardVector().X, Companion->GetActorForwardVector().Y, 0.0).GetSafeNormal()
@@ -176,6 +208,22 @@ void AReedBall::Tick(float DeltaSeconds)
     }
 
     const FVector Position = GetActorLocation();
+    if (ShotBasket.IsValid())
+    {
+        // Sweep across the rim plane so a fast throw cannot skip the opening between ticks.
+        const double Height = ShotBasket->RimCenter().Z;
+        if (Position.Z <= Height)
+        {
+            if (PreviousPosition.Z > Height)
+            {
+                const double T = (PreviousPosition.Z - Height) / (PreviousPosition.Z - Position.Z);
+                ShotBasket->OnRimCrossing(ShooterSlot, FMath::Lerp(PreviousPosition, Position, T),
+                    Sphere->Bounds.SphereRadius);
+            }
+            ShotBasket.Reset();
+        }
+        PreviousPosition = Position;
+    }
     EReedSurface NewSurface = EReedSurface::Grass;
     if (Position.Z <= 55.0)
     {
@@ -201,13 +249,13 @@ void AReedBall::Tick(float DeltaSeconds)
             break;
         case EReedSurface::Grass:
         default:
-            Sphere->SetLinearDamping(0.65f);
+            Sphere->SetLinearDamping(AirDamping);
             break;
         }
     }
     else
     {
-        Sphere->SetLinearDamping(0.65f);
+        Sphere->SetLinearDamping(AirDamping);
     }
     if (CurrentSurface != NewSurface)
     {
@@ -217,6 +265,7 @@ void AReedBall::Tick(float DeltaSeconds)
 
     if (Position.SizeSquared2D() > FMath::Square(2400.0) || Position.Z < 0)
     {
+        ShotBasket.Reset();
         SetActorLocation(FVector(0, 0, 35), false, nullptr, ETeleportType::ResetPhysics);
         CurrentSurface = EReedSurface::Grass;
         ForceNetUpdate();

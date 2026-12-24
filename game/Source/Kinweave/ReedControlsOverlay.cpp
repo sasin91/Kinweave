@@ -93,6 +93,9 @@ SReedControlsOverlay::SReedControlsOverlay()
     , MenuAccentPressedBrush(ReedHudPalette::MenuAccentPressedFill, 7.f, ReedHudPalette::AccentGold, 1.2f)
     , SheenBrush(ReedHudPalette::TopSheen, 1.f)
     , DividerBrush(ReedHudPalette::Divider, 0.5f)
+    , BasketEmptyBrush(ReedHudPalette::TrackFill, 2.f, ReedHudPalette::MutedSlate, 1.f)
+    , BasketCurrentBrush(ReedHudPalette::TraitPillFill, 2.f, ReedHudPalette::AccentGold, 1.5f)
+    , BasketDoneBrush(ReedHudPalette::StatLift, 2.f)
     , KeycapBrush(ReedHudPalette::KeycapFill, 4.f, ReedHudPalette::KeycapRim, 1.f)
     , TraitPillBrush(ReedHudPalette::TraitPillFill, 6.f, ReedHudPalette::TraitPillRim, 1.f)
     , CurrentSensePillBrush(ReedHudPalette::CurrentSenseFill, 6.f, ReedHudPalette::CurrentSenseRim, 1.f)
@@ -472,8 +475,15 @@ TSharedRef<SWidget> SReedControlsOverlay::BuildTrackerChrome()
         ];
     }
 
+    ListBox->AddSlot()
+    .AutoHeight()
+    .Padding(0.f, 9.f, 0.f, 0.f)
+    [
+        BuildBasketTimeline()
+    ];
+
     TSharedRef<SWidget> Content = SNew(SBox)
-        .MinDesiredWidth(214.f)
+        .MinDesiredWidth(232.f)
         [
             ListBox
         ];
@@ -485,6 +495,109 @@ TSharedRef<SWidget> SReedControlsOverlay::BuildTrackerChrome()
         FVector4(10.f, 10.f, 10.f, 10.f),
         6.f,
         FMargin(12.f, 9.f));
+}
+
+TSharedRef<SWidget> SReedControlsOverlay::BuildBasketTimeline()
+{
+    static const TCHAR* Steps[NumBasketSteps] = {
+        TEXT("Gather a floating river reed"),
+        TEXT("Weave at the blue pennant"),
+        TEXT("Toss the ball into the basket")
+    };
+    TSharedRef<SVerticalBox> Timeline = SNew(SVerticalBox)
+        + SVerticalBox::Slot()
+        .AutoHeight()
+        .Padding(0.f, 0.f, 0.f, 4.f)
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot()
+            .FillWidth(1.f)
+            .HAlign(HAlign_Left)
+            .VAlign(VAlign_Center)
+            [
+                SNew(STextBlock)
+                .Text(FText::FromString(TEXT("THE FIRST BASKET")))
+                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10))
+                .ColorAndOpacity(ReedHudPalette::AccentGold)
+            ]
+            + SHorizontalBox::Slot()
+            .AutoWidth()
+            .VAlign(VAlign_Center)
+            .Padding(6.f, 0.f)
+            [
+                SAssignNew(SaveBadge, SBorder)
+                .BorderImage(&KeycapBrush)
+                .Padding(5.f, 1.f)
+                [
+                    SAssignNew(SaveBadgeText, STextBlock)
+                    .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 8))
+                    .ColorAndOpacity(ReedHudPalette::CreamText)
+                ]
+            ]
+            + SHorizontalBox::Slot()
+            .AutoWidth()
+            .VAlign(VAlign_Center)
+            [
+                SAssignNew(BasketCountText, STextBlock)
+                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+            ]
+        ];
+
+    for (int32 i = 0; i < NumBasketSteps; ++i)
+    {
+        if (i > 0)
+        {
+            Timeline->AddSlot()
+            .AutoHeight()
+            .HAlign(HAlign_Left)
+            .Padding(6.5f, 0.f, 0.f, 0.f)
+            [
+                SNew(SBox).WidthOverride(1.f).HeightOverride(6.f)
+                [
+                    SNew(SBorder).BorderImage(&SheenBrush).Padding(0.f)
+                ]
+            ];
+        }
+        Timeline->AddSlot()
+        .AutoHeight()
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot()
+            .AutoWidth()
+            .VAlign(VAlign_Center)
+            [
+                SNew(SBox).WidthOverride(14.f).HeightOverride(14.f)
+                [
+                    SAssignNew(BasketBoxes[i], SBorder)
+                    .Padding(0.f)
+                    .HAlign(HAlign_Center)
+                    .VAlign(VAlign_Center)
+                    [
+                        SAssignNew(BasketChecks[i], STextBlock)
+                        .Text(FText::FromString(TEXT("\u2713")))
+                        .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 9))
+                        .ColorAndOpacity(FLinearColor(0.02f, 0.06f, 0.06f))
+                    ]
+                ]
+            ]
+            + SHorizontalBox::Slot()
+            .FillWidth(1.f)
+            .VAlign(VAlign_Center)
+            .Padding(7.f, 0.f)
+            [
+                SAssignNew(BasketLabels[i], STextBlock)
+                .Text(FText::FromString(Steps[i]))
+                .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
+            ]
+            + SHorizontalBox::Slot()
+            .AutoWidth()
+            .VAlign(VAlign_Center)
+            [
+                MakeKeycapPill(TEXT(""), &BasketKeys[i])
+            ]
+        ];
+    }
+    return Timeline;
 }
 
 TSharedRef<SWidget> SReedControlsOverlay::BuildCharacterPane()
@@ -1405,6 +1518,11 @@ void SReedControlsOverlay::UpdateControlsChrome()
     const bool bPlayerTwo = CachedState.PlayerSlot == 2;
     const bool bAltKeys = bPlayerTwo && CachedState.bUseSplitScreenKeys;
 
+    const FText InteractKey = FText::FromString(bAltKeys ? TEXT("U") : TEXT("E"));
+    BasketKeys[0]->SetText(InteractKey);
+    BasketKeys[1]->SetText(InteractKey);
+    BasketKeys[2]->SetText(FText::FromString(bAltKeys ? TEXT("O") : TEXT("LMB")));
+
     if (TitleText.IsValid())
     {
         TitleText->SetText(FText::FromString(
@@ -1440,6 +1558,31 @@ void SReedControlsOverlay::UpdateControlsChrome()
 
 void SReedControlsOverlay::UpdateTrackerChrome()
 {
+    const TCHAR* Badge = TEXT("");
+    switch (CachedState.SaveStatus)
+    {
+    case EReedSaveStatus::Connecting: Badge = TEXT("Save paused"); break;
+    case EReedSaveStatus::Saving: Badge = TEXT("Saving"); break;
+    case EReedSaveStatus::Offline: Badge = TEXT("Offline"); break;
+    case EReedSaveStatus::Ready: break;
+    }
+    SaveBadge->SetVisibility(CachedState.SaveStatus == EReedSaveStatus::Ready
+        ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+    SaveBadgeText->SetText(FText::FromString(Badge));
+
+    const int32 Steps = FMath::Clamp(CachedState.BasketSteps, 0, NumBasketSteps);
+    BasketCountText->SetText(FText::FromString(FString::Printf(TEXT("%d/%d"), Steps, NumBasketSteps)));
+    BasketCountText->SetColorAndOpacity(Steps == NumBasketSteps ? ReedHudPalette::StatLift : ReedHudPalette::MutedSlate);
+    for (int32 i = 0; i < NumBasketSteps; ++i)
+    {
+        const bool bDone = i < Steps;
+        const bool bCurrent = i == Steps;
+        BasketBoxes[i]->SetBorderImage(bDone ? &BasketDoneBrush : bCurrent ? &BasketCurrentBrush : &BasketEmptyBrush);
+        BasketChecks[i]->SetVisibility(bDone ? EVisibility::HitTestInvisible : EVisibility::Hidden);
+        BasketLabels[i]->SetColorAndOpacity(bCurrent ? ReedHudPalette::AccentGold
+            : bDone ? ReedHudPalette::StatLift : ReedHudPalette::MutedSlate);
+    }
+
     const bool DoneFlags[NumTrackerItems] = {
         CachedState.bCompanionPlayed,
         CachedState.bPlacedMatOnClay,

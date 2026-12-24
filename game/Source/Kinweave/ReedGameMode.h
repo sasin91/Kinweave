@@ -5,6 +5,7 @@
 #include "ReedGameMode.generated.h"
 
 class AReedBall;
+class AReedBasket;
 class AReedCreature;
 class AReedForage;
 class AReedMat;
@@ -32,6 +33,10 @@ public:
     virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* Player, const FTransform& Transform) override;
     virtual void Logout(AController* Player) override;
 
+    AReedBasket* GetBasket() const { return Basket; }
+    void OnBasketScored(int32 Slot);
+    bool TryGather(AReedPlayer* Player);
+    bool TryWeave(AReedPlayer* Player);
     void OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall);
     void SyncCreatureMemories();
     void ToggleControlsOverlay();
@@ -52,6 +57,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<AReedBall> Ball;
+
+    UPROPERTY()
+    TObjectPtr<AReedBasket> Basket;
 
     UPROPERTY()
     TObjectPtr<UReedGuestWindow> GuestWindow;

@@ -19,6 +19,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ReedBall.h"
+#include "ReedBasket.h"
 #include "ReedBridge.h"
 #include "ReedClearing.h"
 #include "ReedControlsOverlay.h"
@@ -63,6 +64,8 @@ void AReedGameMode::InitGame(const FString& Map, const FString& Options, FString
 
 void AReedGameMode::StartPlay()
 {
+    Basket = GetWorld()->SpawnActor<AReedBasket>(FVector(360, 690, 0), FRotator::ZeroRotator);
+    Bridge->BindBasket(Basket);
     Ball = GetWorld()->SpawnActor<AReedBall>(FVector(0, 0, 35), FRotator::ZeroRotator);
     Mats[0] = GetWorld()->SpawnActor<AReedMat>(FVector(620, -240, 0), FRotator::ZeroRotator);
     Mats[1] = GetWorld()->SpawnActor<AReedMat>(FVector(620, 240, 0), FRotator::ZeroRotator);
@@ -595,6 +598,41 @@ void AReedGameMode::Logout(AController* Player)
         if (Seat.Get() == Player) Seat.Reset();
     }
     Super::Logout(Player);
+}
+
+bool AReedGameMode::TryGather(AReedPlayer* Player)
+{
+    if (!Player || Player != GetPlayerForSlot(Player->Slot)) return false;
+    const bool bFirstReed = Basket && Basket->GetStage() == EReedBasketStage::Empty;
+    // Leave the first bundle available if we can't submit its observation.
+    if (bFirstReed && !Bridge->CanAdvanceBasket(Player->Slot)) return false;
+
+    const double Reach = Player->IsMounted() ? 260.0 : 200.0;
+    for (AReedForage* Forage : Forages)
+    {
+        if (Forage && FVector::Dist2D(Player->GetActorLocation(), Forage->GetActorLocation()) <= Reach
+            && Forage->TryGather(Player))
+        {
+            if (bFirstReed) Bridge->AdvanceBasket(Player->Slot);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AReedGameMode::TryWeave(AReedPlayer* Player)
+{
+    if (!Player || Player != GetPlayerForSlot(Player->Slot) || Player->IsMounted()
+        || !Basket || Basket->GetStage() != EReedBasketStage::Gathered
+        || !Basket->IsInReach(Player) || !Bridge->CanAdvanceBasket(Player->Slot)) return false;
+
+    Bridge->AdvanceBasket(Player->Slot);
+    return true;
+}
+
+void AReedGameMode::OnBasketScored(int32 Slot)
+{
+    Bridge->RecordBasketScore(Slot);
 }
 
 void AReedGameMode::OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall)

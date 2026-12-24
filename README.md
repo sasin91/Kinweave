@@ -2,7 +2,7 @@
 
 A cooperative fantasy RPG experiment. The first question is whether two people and two creatures will keep playing with a woven ball.
 
-**Reedwake** is the working name for Kinweave’s first playable region, a riverside clearing where Pip and Moss live. You can play locally on Linux with Unreal Engine 5.9.0. The Unreal server handles the ball and live reactions. Laravel Rust remembers what each creature has learned.
+**Reedwake** is the working name for Kinweave’s first playable region, a riverside clearing where Pip and Moss live. You can play locally on Linux with Unreal Engine 5.9.0. The Unreal server handles the ball and live reactions. Laravel Rust remembers what each creature has learned and how the camp's first basket has changed.
 
 ![Two connected players with Pip, Moss and a ball in the placeholder clearing](docs/reedwake.png)
 
@@ -19,6 +19,8 @@ For two people on one machine, start `tools/reedwake world` in one terminal and 
 | `tools/reedwake host` | First networked window, server and Pip |
 | `tools/reedwake join` | Second networked window and Moss, once the clearing has loaded |
 | `tools/reedwake offline` | One local window without persistence |
+
+**Try [The First Basket](docs/game-design.md#the-first-basket).** Use Interact at a bundle of golden reeds in the eastern shallows. Either gatherer can then weave the strand on foot under the blue pennant in the meadow. Pick up the ball with **E**, face the basket from a few metres away and **left-click** to toss it through the rim. The three checkboxes under F1 show shared progress, even if the gatherer leaves. Offline play starts fresh each time.
 
 **Separate windows (`local`, `host`, `join`, `offline`) all use the same controls:** Move with **WASD**, look with the mouse, hold **LeftShift** to **Sprint** on foot (or press for **Gust Surge** while Windriding), **Space** to jump (with coyote time & jump buffering, or **Wingbeat** while Windriding), **E** to interact (retrieve ball, gather reeds/forage even while mounted, pick up or lay down a rush mat, or mount a wyrm), **X** to dismount a wyrm (`AReedWyrm`), **left-click** to throw, **right-click** to kick a loose ball (or **Gust Surge** while Windriding), **Tab** to toggle the **Character & Wyrm Pane**, **Esc** to close the pane or open the frosted-glass **Game Menu** (Resume, Character & Wyrm, Options, Controls, Return to Clearing, Exit Game), and **F1** to toggle the top-left shortcut card and top-right activity tracker. Only single-window split-screen (`local --split`) assigns alternate keyboard bindings to Player 2 (**I/J/K/L** move, **arrow keys** look, **RightShift** jump / Wingbeat, **U** interact, **M** dismount, **O** throw, **P** kick, **RCtrl** Sprint / Gust Surge, **Backspace** Character & Wyrm Pane). Gamepads work alongside keyboard controls (**L3** toggles Sprint, **Y/Triangle** to jump, **A/Cross** to interact, **DPad Down** to dismount; `--gamepad-p2` assigns Gamepad 0 to Player 2 while Player 1 keeps keyboard and mouse). Try retrieving near Moss before throwing, carrying a rush mat out onto the eastern wet clay bank beside the shallow river, playing near the shallows so your partner learns to read the river current (Milestone 4), or walking north up the ramp to the **Launch Cliff** and soaring through the three ascending **thermals** over the fjord (Milestones 5 & 5.5 — meet **Sora** and **Brine**). See [Linux setup and limitations](docs/unreal.md).
 
@@ -39,10 +41,15 @@ node tools/play.mjs p1 throw
 node tools/play.mjs p2 kick
 node tools/play.mjs p2 retrieve
 node tools/play.mjs p2 kick
+node tools/play.mjs p1 gather
+node tools/play.mjs p2 weave
+node tools/play.mjs p1 score
 node tools/play.mjs
 ```
 
 Pip chases immediately. Moss ignores the first kick, inspects the ball at pickup, then joins the chase. Try another kick. Bond stays the same. Add a response like `ignore` as a third argument to override the example reaction.
+
+The harness simulates a trusted server reporting a made shot with `score`. In the game, Unreal validates the actual throw.
 
 Stop with Ctrl+C. Restart and run `node tools/play.mjs` to inspect the saved profiles. Set `KINWEAVE_DATA` to an empty directory for a separate world. The default is `web/storage/kinweave/` when launched as above. Set `KINWEAVE_PORT` in both terminals to change port 8787. The loopback socket trusts local processes. Keep it private.
 
@@ -52,6 +59,8 @@ Stop with Ctrl+C. Restart and run `node tools/play.mjs` to inspect the saved pro
 (cd web && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings)
 (cd web && cargo test --locked --lib && cargo build --locked --bin clearing)
 node tools/verify.mjs --load
+tools/reedwake build
+python3 tools/verify-unreal.py basket_m7
 ```
 
 The [test harness](docs/verification.md) uses disposable directories and ephemeral ports. Omit `--load` to skip measurement. The starter's separate HTTP feature tests also run with `cd web && cargo test --locked` given a PostgreSQL test `DATABASE_URL` whose role may create databases. The original CLI is still `cargo run --locked --bin web -- list`.

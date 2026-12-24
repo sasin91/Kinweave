@@ -6,6 +6,8 @@
 #include "ReedBall.generated.h"
 
 class APawn;
+class AReedBasket;
+class AReedPlayer;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -23,7 +25,7 @@ public:
     APawn* GetHolder() const;
 
     bool TryRetrieve(APawn* Pawn);
-    bool TryThrow(APawn* Pawn);
+    bool TryThrow(AReedPlayer* Player, AReedBasket* Basket);
     bool TryKick(APawn* Pawn);
     bool IsSlowLooseBall(double MaxSpeed2D = 450.0, double MaxHeight = 75.0) const;
     bool TryCompanionTap(AActor* Companion, const FVector& ReturnPoint);
@@ -38,6 +40,10 @@ protected:
 private:
     UPROPERTY(VisibleAnywhere)
     TObjectPtr<UStaticMeshComponent> Sphere;
+
+    TWeakObjectPtr<AReedBasket> ShotBasket;
+    int32 ShooterSlot = 0;
+    FVector PreviousPosition = FVector::ZeroVector;
 
     double RaiseAt = 0;
     bool CanReachLooseBall(APawn* Pawn) const;

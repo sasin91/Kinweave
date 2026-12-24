@@ -44,12 +44,20 @@ Refines day-to-day movement feel, UI ergonomics and atmospheric clarity ahead of
 - Replace procedural placeholder shapes on characters, wyrms and the clearing with rigged meshes, PBR materials and dedicated water/sky/wind shaders.
 - Validate secondary `SWindow` Vulkan rendering, two-player flight feel and physical gamepads on hardware.
 
+## Milestone 7 — The First Basket (implemented, awaiting playtest)
+
+The first [camp story](game-design.md#the-first-basket) connects river gathering to an invitation to play. A visitor can weave a strand left by someone else, even across a restart. The three-step timeline ends with a throw through the woven rim. Each goal scatters golden seeds. The [basket_m7 suite](verification.md) checks the handoff, connection loss, recovery and return visit.
+
+**Next design decision.** Watch a pair and a solo visitor with the [playtest guide](playtest.md). Do they notice the blue pennant, understand whose reed it is and try another shot after the last box is checked? If they walk away confused, improve the creature or basket cue before adding another quest.
+
+**Proposed follow-up · Where the Seeds Went.** A seed catches in a wyrm's scales. Follow the wind from the basket to the ridge, then look back for a sheltered patch where a seed could take root. Let a walker find it from the ramp too. Try one persistent change, a patch of gold rushes that bends before an updraft. Test whether a returning player uses it to read the wind. Keep this a proposal until the first story earns a sequel.
+
 ## Longer-term directions
 
 - **`read_wind` durable memory.** Mirror `sense_current` in Rust so a learned wind partner highlights subtler updrafts, spots high ridge forage and warns before downdraft shear without locking players into roles.
 - **Shared sky play.** Two-rider wingtip drafting, ridge pennants and shared thermal routes.
 - **Seasonal ecology.** Let calm morning thermals, autumn crosswinds and seasonal river levels reshape routes across the clearing and fjord.
 
-**Engineering boundary.** Treat the clearing and fjord like a TrinityCore map update. Unreal resolves contact, wind queries (`WindAt`) and flight kinematics immediately. Rust accepts validated durable memories as they arrive—a second simulation tick or streaming flight coordinates over the WebSocket would add delay without helping feel. Preserve the [current contract](architecture.md) for Milestone 5. Before testing long-term attachment, address skipped observations during outages and the fact that seats follow connection order.
+**Engineering boundary.** Treat the clearing and fjord like a TrinityCore map update. Unreal resolves contact, wind queries (`WindAt`) and flight kinematics immediately. Rust accepts validated durable memories as they arrive—a second simulation tick or streaming flight coordinates over the WebSocket would add delay without helping feel. Use the [same receipt stream](architecture.md#shared-camp-story) for shared camp discoveries. Before testing long-term attachment, address skipped observations during outages and the fact that seats follow connection order.
 
 Defer genetics, combat systems, additional regions, accounts, economy and public hosting until a specific play question needs them.

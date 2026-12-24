@@ -24,6 +24,18 @@ Bond counts those memories, currently zero to three per pair. Keep the count in 
 
 The [headless prototype](../web/src/world/domain.rs) checks reported observations and records memories. The [Unreal server](unreal.md) drives movement, cues and the physical exchange.
 
+## The First Basket
+
+> When the river rose, a little creature slipped through a gap in the weave. Golden seeds fell from its fur. The others followed that trail home.
+
+Camp leaves one strand unfinished for a visitor. A blue pennant marks the basket in the meadow. This optional story belongs to the whole clearing. There's no acceptance screen, expiry or reward counter.
+
+1. **Find a strand.** Interact with either bundle in the eastern shallows, even from a low-flying wyrm. A companion who reads currents can help find one. The first reed appears at the basket for everyone.
+2. **Leave a gap.** Anyone can weave that reed on foot within two metres of the basket. Free your hands first. A golden band and ribbons remain, with an opening for the little creature. A returning visitor can pick up where you left off.
+3. **Sink a shot.** Toss the ball down through the woven rim. Golden seeds fly and the ball can roll back out through the gap. Can Pip tap it back to a friend waiting on a rush mat?
+
+All three checkboxes stay visible in order under the F1 tracker, separate from its five activities. The next step is gold. Either player can finish the story for both. The basket stays open for more shots and every goal scatters seeds. Only the first checks off the quest. There is no extra bond for scoring. Ordinary play can still teach a creature something new.
+
 ## What needs testing
 
 Moss is the first example of a shared experience changing future behaviour. There are two ways to miss it. Moss can inspect on the very first pickup, and after inspection both creatures chase. A player may only see a slower Pip. In the [first playtest](playtest.md), watch for a player changing a throw because of what they think a creature wants.

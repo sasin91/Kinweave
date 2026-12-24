@@ -1,9 +1,47 @@
-use serde::{Deserialize, Serialize};
+use serde::de::IntoDeserializer;
+use serde::{Deserialize, Deserializer, Serialize};
+
+// Unit enums also accept object notation by default. Keep the basket protocol string-only.
+fn string_enum<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<T, D::Error> {
+    T::deserialize(String::deserialize(input)?.into_deserializer())
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct State {
     pub creatures: [Creature; 2],
+    #[serde(default, deserialize_with = "string_enum")]
+    pub basket: Basket,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basket {
+    #[default]
+    Empty,
+    Gathered,
+    Woven,
+    Scored,
+}
+
+impl Basket {
+    pub fn steps(self) -> &'static [BasketAction] {
+        use BasketAction::*;
+        match self {
+            Self::Empty => &[],
+            Self::Gathered => &[Gather],
+            Self::Woven => &[Gather, Weave],
+            Self::Scored => &[Gather, Weave, Score],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BasketAction {
+    Gather,
+    Weave,
+    Score,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,8 +63,28 @@ pub enum Personality {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Play {
+    Companion(CompanionPlay),
+    Basket {
+        player: String,
+        #[serde(deserialize_with = "string_enum")]
+        action: BasketAction,
+    },
+}
+
+impl Play {
+    pub fn player(&self) -> &str {
+        match self {
+            Self::Companion(play) => &play.player,
+            Self::Basket { player, .. } => player,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Play {
+pub struct CompanionPlay {
     pub player: String,
     pub creature: String,
     pub action: Action,
@@ -52,7 +110,14 @@ pub enum Response {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Event {
+#[serde(untagged)]
+pub enum Event {
+    Companion(BondEvent),
+    Basket { basket: Basket },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BondEvent {
     pub bond: u8,
     pub bond_changed: bool,
 }
@@ -60,6 +125,7 @@ pub struct Event {
 impl Default for State {
     fn default() -> Self {
         Self {
+            basket: Basket::Empty,
             creatures: [
                 Creature::new("pip", "p1", Personality::Playful, 8),
                 Creature::new("moss", "p2", Personality::Curious, 5),
@@ -69,7 +135,17 @@ impl Default for State {
 }
 
 impl State {
-    pub fn apply(&mut self, play: &Play) -> Result<Event, &'static str> {
+    pub fn advance_basket(&mut self, action: BasketAction) -> Result<Basket, &'static str> {
+        self.basket = match (self.basket, action) {
+            (Basket::Empty, BasketAction::Gather) => Basket::Gathered,
+            (Basket::Gathered, BasketAction::Weave) => Basket::Woven,
+            (Basket::Woven, BasketAction::Score) => Basket::Scored,
+            _ => return Err("invalid_basket_stage"),
+        };
+        Ok(self.basket)
+    }
+
+    pub fn apply(&mut self, play: &CompanionPlay) -> Result<BondEvent, &'static str> {
         let creature = self
             .creatures
             .iter_mut()
@@ -125,7 +201,7 @@ impl Creature {
         }
     }
 
-    fn remember(&mut self, response: Response) -> Result<Event, &'static str> {
+    fn remember(&mut self, response: Response) -> Result<BondEvent, &'static str> {
         let willing = match (self.personality, response) {
             (_, Response::Ignore) => false,
             (Personality::Playful, Response::Chase | Response::Nudge | Response::SenseCurrent) => true,
@@ -138,7 +214,7 @@ impl Creature {
             self.memories.push(response);
             self.bond += 1;
         }
-        Ok(Event {
+        Ok(BondEvent {
             bond: self.bond,
             bond_changed,
         })
@@ -151,8 +227,8 @@ mod tests {
     use Action::*;
     use Response::*;
 
-    fn play(player: &str, creature: &str, action: Action, response: Response) -> Play {
-        Play {
+    fn play(player: &str, creature: &str, action: Action, response: Response) -> CompanionPlay {
+        CompanionPlay {
             player: player.into(),
             creature: creature.into(),
             action,
@@ -180,7 +256,7 @@ mod tests {
         let again = state.apply(&play("p1", "pip", Kick, Chase)).unwrap();
         assert_eq!(
             again,
-            Event {
+            BondEvent {
                 bond: 1,
                 bond_changed: false
             }
@@ -231,14 +307,14 @@ mod tests {
 
         assert_eq!(
             state.apply(&play("p1", "pip", Throw, SenseCurrent)).unwrap(),
-            Event {
+            BondEvent {
                 bond: 1,
                 bond_changed: true
             }
         );
         assert_eq!(
             state.apply(&play("p1", "pip", Kick, SenseCurrent)).unwrap(),
-            Event {
+            BondEvent {
                 bond: 1,
                 bond_changed: false
             }
@@ -263,14 +339,14 @@ mod tests {
 
         assert_eq!(
             state.apply(&play("p2", "moss", Retrieve, SenseCurrent)).unwrap(),
-            Event {
+            BondEvent {
                 bond: 1,
                 bond_changed: true
             }
         );
         assert_eq!(
             state.apply(&play("p2", "moss", Retrieve, SenseCurrent)).unwrap(),
-            Event {
+            BondEvent {
                 bond: 1,
                 bond_changed: false
             }
@@ -283,7 +359,7 @@ mod tests {
         assert_eq!(state.apply(&play("p2", "moss", Retrieve, Inspect)).unwrap().bond, 2);
         assert_eq!(
             state.apply(&play("p2", "moss", Throw, SenseCurrent)).unwrap(),
-            Event {
+            BondEvent {
                 bond: 2,
                 bond_changed: false
             }
