@@ -417,5 +417,16 @@ private:
     double ThermalStartZ = 0.0;
     bool bInSmokeThermal = false;
     int32 WindActionCooldown = 0;
+
+    // Suites that measure every frame, after all actors have ticked. State lives in ReedPlayerSmoke.cpp.
+    struct FSmokeProbe;
+    TSharedPtr<FSmokeProbe> Probe;
+    void SmokeFrame(float DeltaSeconds);
+    void SmokeFeel(APlayerController* PC, float DeltaSeconds);
+    void SmokeFeelWatch(float DeltaSeconds);
+    void SmokeZoom(APlayerController* PC);
+    void SmokeJam(APlayerController* PC);
+    void SmokeJamRefusals(APlayerController* PC);
+    bool SmokeSteer(const FVector& Point, double StopAt);
 #endif
 };
