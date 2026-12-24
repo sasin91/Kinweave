@@ -23,6 +23,10 @@ enum class EReedMaterialPreset : uint8
     WyrmWing,
     SmoothSkin,
     ArmorMetal,
+    VrykulSteel,
+    VrykulBronze,
+    VrykulLeather,
+    WolfFur,
     CarvedRune,
     RiverWater,
     FjordWater,
@@ -40,6 +44,9 @@ namespace ReedShapes
         EReedMaterialPreset Preset, float UVScale = 1.f,
         FRotator Rotation = FRotator::ZeroRotator, bool bCastShadow = true,
         float RoughnessOverride = -1.f, float OpacityOverride = -1.f);
+
+    void ApplyPreset(UMeshComponent* Comp, int32 MaterialIndex, FLinearColor Tint,
+        EReedMaterialPreset Preset, float UVScale = 1.f);
 
     UProceduralMeshComponent* CurvedHorn(AActor* Owner, USceneComponent* Parent,
         FVector RelativeLocation, FRotator Rotation,
@@ -82,4 +89,33 @@ namespace ReedShapes
 
     UProceduralMeshComponent* GrassTuft(AActor* Owner, USceneComponent* Parent,
         FVector RelativeLocation, float Yaw, float Scale, FLinearColor Tint);
+
+    void RingRampartSegment(AActor* Owner, USceneComponent* Parent,
+        FVector RelativeLocation, FRotator Rotation,
+        float SegmentWidth, float Depth, float Height, int32 Seed);
+
+    void TrelleborgGate(AActor* Owner, USceneComponent* Parent,
+        FVector RelativeLocation, FRotator Rotation,
+        float ClearWidth, float Depth, float Height,
+        bool bClosedDoors, bool bWithBraziers);
+
+    void VikingHouse(AActor* Owner, USceneComponent* Parent,
+        FVector RelativeLocation, FRotator Rotation,
+        float Length, float Width, float WallHeight,
+        FLinearColor RoofTint, bool bHasPorchHearth = false);
+
+    USceneComponent* VikingBoat(AActor* Owner, USceneComponent* Parent,
+        FVector RelativeLocation, FRotator Rotation,
+        float Length, float Beam, float HullDepth,
+        bool bWithMastAndSail,
+        FLinearColor SailTint = FLinearColor(0.84f, 0.24f, 0.14f));
+
+    void VrykulHead(AActor* Owner, USceneComponent* Parent,
+        FVector RelativeLocation, FRotator Rotation, bool bWarriorMale);
+
+    void VrykulPauldron(AActor* Owner, USceneComponent* Parent,
+        FVector RelativeLocation, FRotator Rotation, float SideSign, bool bWarriorMale);
+
+    void VrykulBeltAndTassets(AActor* Owner, USceneComponent* Parent,
+        FVector RelativeLocation, FRotator Rotation, bool bWarriorMale, FLinearColor ClanTint);
 }

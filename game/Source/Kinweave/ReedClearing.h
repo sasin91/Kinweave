@@ -97,5 +97,6 @@ private:
     TArray<FWindRibbonAnim> WindRibbons;
     TArray<FPennantAnim> Pennants;
     TArray<FRiverStreakAnim> RiverStreaks;
+    TWeakObjectPtr<USceneComponent> FjordShipPivot;
     double VisualTime = 0.0;
 };
