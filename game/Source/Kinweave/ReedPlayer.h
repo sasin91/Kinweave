@@ -16,6 +16,7 @@ class UReedCameraRig;
 class UReedLocomotion;
 class USpringArmComponent;
 class UStaticMeshComponent;
+struct FReedVrykulAnimState;
 
 UENUM()
 enum class EReedIntent : uint8
@@ -145,6 +146,7 @@ public:
     bool IsFootPlanted(bool bLeft) const { return bLeft ? bLeftPlanted : bRightPlanted; }
     FVector GetSoleLocation(bool bLeft) const;
     float GetGaitCycles() const { return WalkPhase / UE_TWO_PI; }
+    FReedVrykulAnimState GetVrykulAnimState() const;
 
 protected:
     virtual void BeginPlay() override;
@@ -185,6 +187,7 @@ private:
     UFUNCTION()
     void OnRep_MountedWyrm();
 
+    void BuildVrykulVisuals();
     void ApplyFlightAction(EReedFlightAction Action);
     void DismountWyrm();
     void UpdateFlightOverlay(float DeltaSeconds);
@@ -323,6 +326,7 @@ private:
     bool bBackpedalling = false;
     bool bLeftPlanted = true;
     bool bRightPlanted = true;
+    int32 BuiltVisualSlot = 0;
     float ActionAnimTimer = 0.f;
     uint8 ActionAnimKind = 0; // 0=None, 1=Throw, 2=Kick, 3=Interact
     bool bDiscoveredPlay = false;

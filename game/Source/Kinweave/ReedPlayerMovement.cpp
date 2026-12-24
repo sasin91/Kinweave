@@ -1,4 +1,5 @@
 #include "ReedPlayer.h"
+#include "ReedVrykulAnimInstance.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -478,6 +479,38 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     if (RightArm) RightArm->SetRelativeRotation(FRotator(CurrentRightArmPitch + RightSwing, CurrentRightArmYaw, 0.f));
     if (LeftForearm) LeftForearm->SetRelativeRotation(FRotator(CurrentLeftElbow + LeftSwing * 0.3f, 0.f, 0.f));
     if (RightForearm) RightForearm->SetRelativeRotation(FRotator(CurrentRightElbow + RightSwing * 0.3f, 0.f, 0.f));
+}
+
+FReedVrykulAnimState AReedPlayer::GetVrykulAnimState() const
+{
+    FReedVrykulAnimState Out;
+    Out.GroundSpeed = static_cast<float>(GetVelocity().Size2D());
+    Out.bSprinting = bSprinting;
+    Out.bFalling = GetCharacterMovement() && GetCharacterMovement()->IsFalling();
+    Out.bMounted = (MountedWyrm != nullptr);
+    Out.bFastGlide = (bTailwind && FlightSpeed >= 1350.f);
+    Out.bBlowingHorn = (HornPoseRemaining > 0.f);
+    Out.ActionAnimKind = ActionAnimKind;
+    Out.ActionAlpha = ActionAnimTimer > 0.f ? FMath::Sin((ActionAnimTimer / 0.34f) * PI) : 0.f;
+    Out.HeadYaw = CurrentHeadYaw;
+    Out.CarryBob = FMath::Sin(WalkPhase * 2.f) * (Out.GroundSpeed > 15.f ? 2.5f : 0.f);
+
+    TArray<AActor*> Attached;
+    GetAttachedActors(Attached);
+    for (AActor* Actor : Attached)
+    {
+        if (const AReedBall* Ball = Cast<AReedBall>(Actor))
+        {
+            Out.bCarryingBall = true;
+            Out.bBallLowOffer = Ball->GetRootComponent() &&
+                Ball->GetRootComponent()->GetRelativeLocation().Z < 0.0;
+        }
+        else if (Cast<AReedMat>(Actor))
+        {
+            Out.bCarryingMat = true;
+        }
+    }
+    return Out;
 }
 
 void AReedPlayer::UpdateOnFoot(float DeltaSeconds)

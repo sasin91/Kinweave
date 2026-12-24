@@ -5,7 +5,10 @@
 #include "Components/InputComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "ReferenceSkeleton.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -44,6 +47,7 @@
 #include "TimerManager.h"
 #include "ReedGameMode.h"
 #include "ReedShapes.h"
+#include "ReedVrykulAnimInstance.h"
 
 namespace
 {
@@ -70,6 +74,16 @@ AReedPlayer::AReedPlayer(const FObjectInitializer& ObjectInitializer)
 
     RiderBody = CreateDefaultSubobject<USceneComponent>(TEXT("RiderBody"));
     RiderBody->SetupAttachment(GetRootComponent());
+
+    if (USkeletalMeshComponent* Skel = GetMesh())
+    {
+        Skel->SetupAttachment(RiderBody);
+        Skel->SetRelativeLocation(FVector(0.0, 0.0, -88.0));
+        Skel->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
+        Skel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Skel->SetCastShadow(true);
+        Skel->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    }
 
     ChestPivot = CreateDefaultSubobject<USceneComponent>(TEXT("ChestPivot"));
     ChestPivot->SetupAttachment(RiderBody);
@@ -154,14 +168,11 @@ void AReedPlayer::AssignSlot(int32 InSlot)
 
 void AReedPlayer::OnRep_Slot()
 {
-    const FLinearColor Color = Slot == 1 ? FLinearColor(.86f, .20f, .07f) : FLinearColor(.06f, .48f, .44f);
-    if (Tunic)
-    {
-        Tunic->SetColorParameterValueOnMaterials(TEXT("Color"), Color);
-    }
+    BuildVrykulVisuals();
+    const FLinearColor Color = Slot == 1 ? FLinearColor(.78f, .22f, .12f) : FLinearColor(.20f, .44f, .52f);
     if (CloakMesh)
     {
-        CloakMesh->SetColorParameterValueOnMaterials(TEXT("Color"), Color * 0.78f);
+        CloakMesh->SetColorParameterValueOnMaterials(TEXT("Color"), Color * 0.85f);
     }
     if (ClientOverlay.IsValid() && (Slot == 1 || Slot == 2))
     {
@@ -615,102 +626,212 @@ void AReedPlayer::BeginPlay()
         {{0,0,0}, {8,0,-1}, {18,0,-2}, {29,0,0}, {40,0,6}, {51,0,15}},
         {{1.8,1.8}, {2.5,2.5}, {3,3}, {4.7,4.7}, {7,7}, {10,10}},
         Flax, EReedMaterialPreset::SmoothSkin);
-    PartOn(Horn, {51,0,15}, {22,22,3}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"), FRotator(-51,0,0));
-    PartOn(Horn, {52.2,0,16}, {18,18,1}, DarkBoot, EReedMaterialPreset::TreeBark, TEXT("Cylinder"), FRotator(-51,0,0));
-    PartOn(Horn, {29,0,0}, {11,11,4}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"), FRotator(-70,0,0));
+    PartOn(Horn, {51,0,15}, {22,22,3}, Gold, EReedMaterialPreset::VrykulBronze, TEXT("Cylinder"), FRotator(-51,0,0));
+    PartOn(Horn, {52.2,0,16}, {18,18,1}, DarkBoot, EReedMaterialPreset::VrykulLeather, TEXT("Cylinder"), FRotator(-51,0,0));
+    PartOn(Horn, {29,0,0}, {11,11,4}, Gold, EReedMaterialPreset::VrykulBronze, TEXT("Cylinder"), FRotator(-70,0,0));
     Horn->SetVisibility(false, true);
 
-    // Heroic WoW-Norse V-taper torso + flared knee-length war-tunic skirt with baked dark-hem gradient!
+    BuildVrykulVisuals();
+}
+
+void AReedPlayer::BuildVrykulVisuals()
+{
+    if (Slot <= 0 || BuiltVisualSlot == Slot || GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
     {
-        TArray<FVector> TorsoC = { {0,0,-38}, {0,0,-22}, {0,0,-8}, {0,0,8}, {0,0,26}, {0,0,36} };
-        TArray<FVector2D> TorsoR = { {21,15}, {17,13}, {14,11}, {18,13}, {22,14}, {13,10} };
-        TArray<FLinearColor> TorsoCols = {
-            FLinearColor(0.55f, 0.50f, 0.46f),
-            FLinearColor(0.76f, 0.72f, 0.68f),
-            FLinearColor(0.88f, 0.86f, 0.84f),
-            FLinearColor(0.96f, 0.94f, 0.92f),
-            FLinearColor(1.00f, 0.98f, 0.95f),
-            FLinearColor(0.92f, 0.88f, 0.84f)
-        };
-        Tunic = ReedShapes::TaperedLoft(this, ChestPivot, FVector::ZeroVector, FRotator::ZeroRotator,
-            TorsoC, TorsoR, Flax, EReedMaterialPreset::NorseTunic, 1.5f, &TorsoCols, 12);
+        return;
+    }
+    USkeletalMeshComponent* Skel = GetMesh();
+    if (!Skel) return;
+
+    const bool bWarrior = (Slot == 1);
+    const TCHAR* MeshPath = bWarrior
+        ? TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")
+        : TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple");
+    USkeletalMesh* SkelMesh = LoadObject<USkeletalMesh>(nullptr, MeshPath);
+    if (!SkelMesh)
+    {
+        UE_LOG(LogTemp, Error, TEXT("BuildVrykulVisuals: failed to load %s"), MeshPath);
+        return;
+    }
+    BuiltVisualSlot = Slot;
+
+    const FVector MeshScale = bWarrior ? FVector(1.08, 1.14, 1.07) : FVector(1.02, 1.04, 1.05);
+    Skel->SetSkeletalMesh(SkelMesh);
+    Skel->SetRelativeScale3D(MeshScale);
+    Skel->SetAnimInstanceClass(UReedVrykulAnimInstance::StaticClass());
+    Skel->HideBoneByName(TEXT("head"), PBO_None);
+
+    // Override UE mannequin materials with Vrykul hammered steel, oiled leather & clan tunics.
+    if (bWarrior)
+    {
+        ReedShapes::ApplyPreset(Skel, 0, FLinearColor(0.46f, 0.50f, 0.56f), EReedMaterialPreset::VrykulSteel, 3.f);
+        ReedShapes::ApplyPreset(Skel, 1, FLinearColor(0.56f, 0.24f, 0.18f), EReedMaterialPreset::VrykulLeather, 3.f);
+    }
+    else
+    {
+        ReedShapes::ApplyPreset(Skel, 0, FLinearColor(0.28f, 0.36f, 0.52f), EReedMaterialPreset::NorseTunic, 3.f);
+        ReedShapes::ApplyPreset(Skel, 1, FLinearColor(0.58f, 0.38f, 0.26f), EReedMaterialPreset::VrykulLeather, 3.f);
     }
 
-    // Braided leather war-belt, golden Norse rune buckle, & shaggy wolf-fur shoulder mantle.
-    PartOn(ChestPivot, {0, 0, -8}, {32, 30, 9}, Leather, EReedMaterialPreset::TreeBark);
-    PartOn(ChestPivot, {13, 0, -8}, {6, 14, 11}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cube"));
-    PartOn(ChestPivot, {-2, 0, 29}, {40, 56, 16}, FurTrim, EReedMaterialPreset::PipFur);
-    PartOn(ChestPivot, {-2, 0, 34}, {26, 36, 10}, Leather, EReedMaterialPreset::TreeBark);
-
-    // Fixed physically thick double-sided Nordic cloak with warm gold-hem baked gradient!
-    CloakMesh = ReedShapes::DrapedCloak(this, CloakPivot, FVector::ZeroVector, FRotator::ZeroRotator,
-        40.f, 66.f, 82.f, 16.f, Flax, EReedMaterialPreset::NorseTunic,
-        FLinearColor(1.0f, 0.98f, 0.94f), FLinearColor(0.68f, 0.62f, 0.56f));
-    OnRep_Slot();
-
-    // Strapped Norse wooden buckler shield mounted flat on the cloak back (Cylinder flat face along local Z -> pitch 90 to X).
-    PartOn(CloakPivot, {-12, 4, -22}, {46, 46, 5}, Leather, EReedMaterialPreset::TreeBark, TEXT("Cylinder"), FRotator(90.f, 0.f, 0.f));
-    PartOn(CloakPivot, {-15, 4, -22}, {8, 14, 14}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Sphere"));
-    PartOn(CloakPivot, {-11.5, 4, -22}, {50, 50, 3.5}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"), FRotator(90.f, 0.f, 0.f));
-
-    // Solid neck bridging shoulders to jaw + realistic heroic-scale Norse head (SmoothSkin, zero fabric weave!).
+    const FReferenceSkeleton& RefSkel = SkelMesh->GetRefSkeleton();
+    auto GetRefBoneActor = [&](FName BoneName) -> FTransform
     {
-        TArray<FVector> NeckC = { {0,0,-8}, {0,0,0}, {0,0,8} };
-        TArray<FVector2D> NeckR = { {8.0,8.0}, {7.5,7.5}, {7.5,7.5} };
-        ReedShapes::TaperedLoft(this, HeadPivot, FVector::ZeroVector, FRotator::ZeroRotator,
-            NeckC, NeckR, Skin, EReedMaterialPreset::SmoothSkin, 1.f, nullptr, 10);
+        const FTransform MeshToActor(FRotator(0.f, -90.f, 0.f), FVector(0.0, 0.0, -88.0), MeshScale);
+        const int32 BoneIdx = RefSkel.FindBoneIndex(BoneName);
+        if (BoneIdx == INDEX_NONE) return FTransform::Identity;
+        FTransform BoneCS = FTransform::Identity;
+        for (int32 i = BoneIdx; i != INDEX_NONE; i = RefSkel.GetParentIndex(i))
+        {
+            BoneCS = BoneCS * RefSkel.GetRefBonePose()[i];
+        }
+        return BoneCS * MeshToActor;
+    };
 
-        TArray<FVector> HeadC = { {0,0,0}, {2,0,8}, {1,0,18}, {-1,0,26} };
-        TArray<FVector2D> HeadR = { {9,10}, {12,13}, {12.5,13}, {8.5,8.5} };
-        ReedShapes::TaperedLoft(this, HeadPivot, FVector::ZeroVector, FRotator::ZeroRotator,
-            HeadC, HeadR, Skin, EReedMaterialPreset::SmoothSkin, 1.f, nullptr, 10);
+    auto MakeBoneAnchor = [&](FName BoneName, FVector ActorPos, FRotator ActorRot) -> USceneComponent*
+    {
+        USceneComponent* Anchor = NewObject<USceneComponent>(this);
+        Anchor->AttachToComponent(Skel, FAttachmentTransformRules::KeepRelativeTransform, BoneName);
+        const FTransform BoneInActor = GetRefBoneActor(BoneName);
+        const FTransform Desired(ActorRot, ActorPos, FVector::OneVector);
+        const FTransform Rel = Desired.GetRelativeTransform(BoneInActor);
+        Anchor->SetRelativeLocation(Rel.GetLocation());
+        Anchor->SetRelativeRotation(Rel.GetRotation().Rotator());
+        // Counter-scale so procedural attachments remain exact world-cm dimensions.
+        Anchor->SetRelativeScale3D(FVector(1.0 / MeshScale.X, 1.0 / MeshScale.Y, 1.0 / MeshScale.Z));
+        Anchor->RegisterComponent();
+        return Anchor;
+    };
+
+    const FLinearColor ClanTint = bWarrior ? FLinearColor(0.76f, 0.22f, 0.14f) : FLinearColor(0.22f, 0.34f, 0.50f);
+    const FLinearColor FurColor = bWarrior ? FLinearColor(0.72f, 0.66f, 0.58f) : FLinearColor(0.80f, 0.74f, 0.66f);
+    const FLinearColor Bronze(0.88f, 0.68f, 0.30f);
+    const FLinearColor Steel(0.56f, 0.62f, 0.70f);
+    const FLinearColor Leather(0.46f, 0.30f, 0.20f);
+
+    // 1. Sculpted Vrykul Head (King Ymiron horned warrior or hooded/braided shieldmaiden) + Horn anchor
+    const FVector HeadLoc = GetRefBoneActor(TEXT("head")).GetLocation() + FVector(0.0, 0.0, bWarrior ? 9.5 : 8.5);
+    const FVector SpineLoc = GetRefBoneActor(TEXT("spine_03")).GetLocation();
+    const FVector PelvisLoc = GetRefBoneActor(TEXT("pelvis")).GetLocation();
+
+    USceneComponent* HeadAnchor = MakeBoneAnchor(TEXT("head"), HeadLoc, FRotator::ZeroRotator);
+    ReedShapes::VrykulHead(this, HeadAnchor, FVector::ZeroVector, FRotator::ZeroRotator, bWarrior);
+    if (Horn)
+    {
+        Horn->AttachToComponent(HeadAnchor, FAttachmentTransformRules::KeepRelativeTransform);
+        Horn->SetRelativeLocation(FVector(13.0, 0.0, -2.5));
+        Horn->SetRelativeRotation(FRotator::ZeroRotator);
     }
-    // Nose bridge & brow ridge.
-    PartOn(HeadPivot, {12, 0, 12}, {5, 4, 7}, Skin, EReedMaterialPreset::SmoothSkin, TEXT("Cube"));
-    // Braided Norse beard / hair lock framing the jaw.
-    PartOn(HeadPivot, {6, 0, 3}, {10, 15, 11}, HairColor, EReedMaterialPreset::TreeBark);
-    // Fur-lined Nordic ranger hood & iron Viking brow circlet (NO UFO saucer hat!).
+    if (HornCall)
     {
-        TArray<FVector> HoodC = { {-4,0,10}, {-6,0,20}, {-10,0,27}, {-18,0,23} };
-        TArray<FVector2D> HoodR = { {15.5,14.5}, {15,15}, {11,11}, {5,5} };
-        ReedShapes::TaperedLoft(this, HeadPivot, FVector::ZeroVector, FRotator::ZeroRotator,
-            HoodC, HoodR, Leather, EReedMaterialPreset::NorseTunic, 1.5f, nullptr, 10);
+        HornCall->AttachToComponent(HeadAnchor, FAttachmentTransformRules::KeepRelativeTransform);
+        HornCall->SetRelativeLocation(FVector::ZeroVector);
     }
-    PartOn(HeadPivot, {2, 0, 21}, {26, 26, 5}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"));
-    PartOn(HeadPivot, {13, 0, 21}, {5, 6, 7}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cube"));
 
-    for (double Side : {-1., 1.})
+    // 2. Torso: layered Arctic wolf-fur mantle, twin bronze cloak brooches, draped cloak & back shield / quiver
+    USceneComponent* SpineAnchor = MakeBoneAnchor(TEXT("spine_03"), SpineLoc, FRotator::ZeroRotator);
+    // Shaggy wolf-fur shoulder mantle wrapping upper collar & back
+    for (int32 f = -2; f <= 2; ++f)
     {
-        // Expressive eyes.
-        ReedShapes::Part(this, HeadPivot, TEXT("Sphere"), {12.5, Side * 5.2, 13.5}, {0.038, 0.038, 0.045}, FLinearColor(.08f, .06f, .05f));
-        // Broad heroic hammered-iron & fur WoW shoulder pauldrons with gilded rim!
-        PartOn(ChestPivot, {0, Side * 27, 26}, {28, 22, 18}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Sphere"), FRotator(0.f, 0.f, static_cast<float>(Side * 22.f)));
-        PartOn(ChestPivot, {0, Side * 29, 20}, {30, 24, 6}, Gold, EReedMaterialPreset::ArmorMetal, TEXT("Cube"), FRotator(0.f, 0.f, static_cast<float>(Side * 22.f)));
-        // Sculpted small Norse wing/horn crest on helm brow.
-        ReedShapes::CurvedHorn(this, HeadPivot, FVector(0.f, Side * 13.f, 22.f), FRotator(16.f, static_cast<float>(Side * 20.f), 0.f),
-            16.f, 2.4f, 9.f, static_cast<float>(Side * 7.f), Gold, EReedMaterialPreset::ArmorMetal);
+        const float Yaw = f * 24.f;
+        ReedShapes::TexturedPart(this, SpineAnchor, TEXT("Sphere"),
+            FVector(-5.f - FMath::Abs(f) * 1.5f, f * 10.5f, 19.f),
+            FVector(0.24f, 0.24f, 0.14f), FurColor, EReedMaterialPreset::WolfFur, 1.8f,
+            FRotator(0.f, Yaw, f * 8.f));
+    }
+    // Twin circular bronze Viking cloak brooches on upper chest
+    for (double Side : { -1.0, 1.0 })
+    {
+        ReedShapes::TexturedPart(this, SpineAnchor, TEXT("Cylinder"),
+            FVector(14.f, Side * 11.5f, 15.f),
+            FVector(0.085f, 0.085f, 0.030f), Bronze, EReedMaterialPreset::VrykulBronze, 1.f,
+            FRotator(78.f, static_cast<float>(Side * 18.f), 0.f));
+    }
+    // Attach CloakPivot as a CHILD of CloakBaseAnchor so actor-space pitch flutter stays aligned straight down the back!
+    if (CloakPivot)
+    {
+        USceneComponent* CloakBaseAnchor = MakeBoneAnchor(TEXT("spine_03"), SpineLoc + FVector(-14.f, 0.f, 16.f), FRotator::ZeroRotator);
+        CloakPivot->AttachToComponent(CloakBaseAnchor, FAttachmentTransformRules::KeepRelativeTransform);
+        CloakPivot->SetRelativeLocation(FVector::ZeroVector);
+        CloakPivot->SetRelativeRotation(FRotator(-8.f, 0.f, 0.f));
+        CloakPivot->SetRelativeScale3D(FVector::OneVector);
+        CloakMesh = ReedShapes::DrapedCloak(this, CloakPivot, FVector::ZeroVector, FRotator::ZeroRotator,
+            bWarrior ? 44.f : 38.f, bWarrior ? 72.f : 62.f, bWarrior ? 88.f : 78.f, 18.f,
+            ClanTint, EReedMaterialPreset::NorseTunic,
+            FLinearColor(1.0f, 0.98f, 0.94f), FLinearColor(0.56f, 0.50f, 0.46f));
 
-        // Heroic 2-segment arms (muscular sleeve, iron-rimmed bracer & SmoothSkin hand).
-        USceneComponent* ArmPivot = Side < 0 ? LeftArm.Get() : RightArm.Get();
-        USceneComponent* ForearmPivot = Side < 0 ? LeftForearm.Get() : RightForearm.Get();
-        USceneComponent* LegPivot = Side < 0 ? LeftLeg.Get() : RightLeg.Get();
-        USceneComponent* ShinPivot = Side < 0 ? LeftShin.Get() : RightShin.Get();
+        if (bWarrior)
+        {
+            // Heavy Norse round shield strapped flat on the warrior's cloak back
+            ReedShapes::TexturedPart(this, CloakPivot, TEXT("Cylinder"), FVector(-12, 3, -24),
+                FVector(0.54, 0.54, 0.055), Leather, EReedMaterialPreset::VrykulLeather, 1.6f, FRotator(90.f, 0.f, 0.f));
+            ReedShapes::TexturedPart(this, CloakPivot, TEXT("Cylinder"), FVector(-11.5, 3, -24),
+                FVector(0.58, 0.58, 0.036), Bronze, EReedMaterialPreset::VrykulBronze, 1.4f, FRotator(90.f, 0.f, 0.f));
+            ReedShapes::TexturedPart(this, CloakPivot, TEXT("Sphere"), FVector(-15.5, 3, -24),
+                FVector(0.08, 0.16, 0.16), Steel, EReedMaterialPreset::VrykulSteel, 1.f);
+        }
+        else
+        {
+            // Fletched Norse hunting quiver + compact buckler for the Shieldmaiden/Huntress
+            ReedShapes::TexturedPart(this, CloakPivot, TEXT("Cylinder"), FVector(-10, -10, -16),
+                FVector(0.11, 0.11, 0.46), Leather, EReedMaterialPreset::VrykulLeather, 1.4f, FRotator(12.f, 0.f, -24.f));
+            for (int32 a = -1; a <= 1; ++a)
+            {
+                ReedShapes::TexturedPart(this, CloakPivot, TEXT("Cylinder"), FVector(-10 + a * 2.f, -15 + a * 3.f, 8),
+                    FVector(0.018, 0.018, 0.22), FLinearColor(0.84f, 0.72f, 0.50f), EReedMaterialPreset::TreeBark, 1.f, FRotator(12.f, 0.f, -24.f));
+                ReedShapes::TexturedPart(this, CloakPivot, TEXT("Cube"), FVector(-10 + a * 2.f, -19 + a * 3.f, 16),
+                    FVector(0.02, 0.055, 0.085), FLinearColor(0.92f, 0.90f, 0.84f), EReedMaterialPreset::WolfFur, 1.f, FRotator(12.f, 0.f, -24.f));
+            }
+            ReedShapes::TexturedPart(this, CloakPivot, TEXT("Cylinder"), FVector(-11, 10, -28),
+                FVector(0.36, 0.36, 0.045), Leather, EReedMaterialPreset::VrykulLeather, 1.4f, FRotator(90.f, 0.f, 0.f));
+            ReedShapes::TexturedPart(this, CloakPivot, TEXT("Cylinder"), FVector(-10.5, 10, -28),
+                FVector(0.39, 0.39, 0.030), Bronze, EReedMaterialPreset::VrykulBronze, 1.2f, FRotator(90.f, 0.f, 0.f));
+            ReedShapes::TexturedPart(this, CloakPivot, TEXT("Sphere"), FVector(-13.5, 10, -28),
+                FVector(0.06, 0.11, 0.11), Steel, EReedMaterialPreset::VrykulSteel, 1.f);
+        }
+    }
 
-        TArray<FVector> UpperArmC = { {0,0,0}, {1,0,-12}, {2,0,-24} };
-        TArray<FVector2D> UpperArmR = { {9,8.5}, {8,7.5}, {7,6.5} };
-        ReedShapes::TaperedLoft(this, ArmPivot, FVector::ZeroVector, FRotator::ZeroRotator, UpperArmC, UpperArmR, Flax, EReedMaterialPreset::NorseTunic, 1.f, nullptr, 8);
-        PartOn(ForearmPivot, {2, 0, -11}, {15, 14, 24}, Leather, EReedMaterialPreset::TreeBark);
-        PartOn(ForearmPivot, {2, 0, -16}, {16, 15, 6}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Cylinder"));
-        PartOn(ForearmPivot, {3, 0, -24}, {13, 12, 11}, Skin, EReedMaterialPreset::SmoothSkin);
+    // 3. Sculpted Vrykul shoulder pauldrons mounted squarely on spine_03 (like WoW, never flipping with arm hang!)
+    for (double Side : { -1.0, 1.0 })
+    {
+        ReedShapes::VrykulPauldron(this, SpineAnchor,
+            FVector(0.f, static_cast<float>(Side) * (bWarrior ? 20.f : 15.f), bWarrior ? 15.f : 14.f),
+            FRotator::ZeroRotator, static_cast<float>(Side), bWarrior);
+    }
 
-        // Heroic 2-segment legs (thigh, iron knee-guard, fur-cuffed Viking boot).
-        TArray<FVector> ThighC = { {0,0,0}, {0,0,-14}, {1,0,-28} };
-        TArray<FVector2D> ThighR = { {10.5,10}, {9.5,9}, {8,7.5} };
-        ReedShapes::TaperedLoft(this, LegPivot, FVector::ZeroVector, FRotator::ZeroRotator, ThighC, ThighR, Leather, EReedMaterialPreset::WovenCloth, 1.f, nullptr, 8);
-        PartOn(ShinPivot, {7, 0, -2}, {9, 13, 11}, Iron, EReedMaterialPreset::ArmorMetal, TEXT("Cube"));
-        PartOn(ShinPivot, {0, 0, -6}, {20, 20, 10}, FurTrim, EReedMaterialPreset::PipFur);
-        PartOn(ShinPivot, {1, 0, -20}, {17, 17, 28}, DarkBoot, EReedMaterialPreset::TreeBark);
-        PartOn(ShinPivot, {7, 0, -33}, {32, 19, 13}, DarkBoot, EReedMaterialPreset::TreeBark);
+    // 4. Vrykul war-belt, large antique-bronze medallion buckle & layered tassets
+    USceneComponent* PelvisAnchor = MakeBoneAnchor(TEXT("pelvis"), PelvisLoc, FRotator::ZeroRotator);
+    ReedShapes::VrykulBeltAndTassets(this, PelvisAnchor, FVector::ZeroVector, FRotator::ZeroRotator, bWarrior, ClanTint);
+
+    // 5. Forearm leather & bronze vambraces + wolf-fur cuffs
+    for (int32 i = 0; i < 2; ++i)
+    {
+        const FName LowBone = (i == 0) ? TEXT("lowerarm_l") : TEXT("lowerarm_r");
+        const FName HandBone = (i == 0) ? TEXT("hand_l") : TEXT("hand_r");
+        const FVector MidArm = FMath::Lerp(GetRefBoneActor(LowBone).GetLocation(), GetRefBoneActor(HandBone).GetLocation(), 0.52f);
+        USceneComponent* VamAnchor = MakeBoneAnchor(LowBone, MidArm, FRotator::ZeroRotator);
+        ReedShapes::TexturedPart(this, VamAnchor, TEXT("Cylinder"), FVector::ZeroVector,
+            FVector(0.115f, 0.115f, 0.19f), Leather, EReedMaterialPreset::VrykulLeather, 1.8f);
+        ReedShapes::TexturedPart(this, VamAnchor, TEXT("Cylinder"), FVector(0.f, 0.f, 7.f),
+            FVector(0.128f, 0.128f, 0.045f), FurColor, EReedMaterialPreset::WolfFur, 1.4f);
+        ReedShapes::TexturedPart(this, VamAnchor, TEXT("Cylinder"), FVector(0.f, 0.f, -5.f),
+            FVector(0.124f, 0.124f, 0.036f), Bronze, EReedMaterialPreset::VrykulBronze, 1.2f);
+    }
+
+    // 6. Sculpted steel knee cops, wolf-fur boot cuffs & leather Viking greaves
+    for (int32 i = 0; i < 2; ++i)
+    {
+        const FName CalfBone = (i == 0) ? TEXT("calf_l") : TEXT("calf_r");
+        const FName FootBone = (i == 0) ? TEXT("foot_l") : TEXT("foot_r");
+        const FVector CalfPos = GetRefBoneActor(CalfBone).GetLocation();
+        const FVector FootPos = GetRefBoneActor(FootBone).GetLocation();
+        USceneComponent* KneeAnchor = MakeBoneAnchor(CalfBone, CalfPos + FVector(6.f, 0.f, 0.f), FRotator::ZeroRotator);
+        ReedShapes::TexturedPart(this, KneeAnchor, TEXT("Sphere"), FVector::ZeroVector,
+            FVector(0.08f, 0.12f, 0.13f), Steel, EReedMaterialPreset::VrykulSteel, 1.2f);
+        USceneComponent* BootAnchor = MakeBoneAnchor(CalfBone, FMath::Lerp(CalfPos, FootPos, 0.45f), FRotator::ZeroRotator);
+        ReedShapes::TexturedPart(this, BootAnchor, TEXT("Cylinder"), FVector(0.f, 0.f, 9.f),
+            FVector(0.185f, 0.185f, 0.09f), FurColor, EReedMaterialPreset::WolfFur, 1.6f);
+        ReedShapes::TexturedPart(this, BootAnchor, TEXT("Cylinder"), FVector(0.f, 0.f, -4.f),
+            FVector(0.160f, 0.160f, 0.24f), Leather, EReedMaterialPreset::VrykulLeather, 2.f);
     }
 }
 

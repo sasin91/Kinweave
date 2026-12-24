@@ -55,10 +55,29 @@ struct FRuneStoneDef
 };
 
 static const FRuneStoneDef GRuneStones[] = {
-    { FVector(-1150, 950, 0),  FRotator(4.f, -35.f, -3.f),  260.f, 82.f, FLinearColor(1.0f, 0.68f, 0.24f) },
-    { FVector(780, 1220, 0),   FRotator(-3.f, -135.f, 2.f), 240.f, 76.f, FLinearColor(0.42f, 0.88f, 1.0f) },
-    { FVector(-1250, -780, 0), FRotator(2.f, 38.f, 4.f),    275.f, 84.f, FLinearColor(0.42f, 0.88f, 1.0f) },
-    { FVector(840, -1240, 0),  FRotator(-4.f, 140.f, -2.f), 245.f, 74.f, FLinearColor(1.0f, 0.68f, 0.24f) },
+    { FVector(-660, 660, 0),  FRotator(3.f, -45.f, -2.f),  245.f, 76.f, FLinearColor(1.0f, 0.68f, 0.24f) },
+    { FVector(820, 740, 0),   FRotator(-3.f, -140.f, 2.f), 235.f, 72.f, FLinearColor(0.42f, 0.88f, 1.0f) },
+    { FVector(-660, -660, 0), FRotator(2.f, 45.f, 3.f),    250.f, 78.f, FLinearColor(0.42f, 0.88f, 1.0f) },
+    { FVector(740, -740, 0),  FRotator(-3.f, 135.f, -2.f), 235.f, 72.f, FLinearColor(1.0f, 0.68f, 0.24f) },
+};
+
+struct FHouseDef
+{
+    FVector Location;
+    FRotator Rotation;
+    float Length;
+    float Width;
+    float WallHeight;
+    FLinearColor RoofTint;
+    bool bHasPorchHearth;
+};
+
+static const FHouseDef GHouses[] = {
+    { FVector(-1080, -860, 0), FRotator(0.f, 35.f, 0.f),   480.f, 290.f, 175.f, FLinearColor(0.54f, 0.68f, 0.46f), true },
+    { FVector(-1080,  860, 0), FRotator(0.f, -35.f, 0.f),  500.f, 300.f, 180.f, FLinearColor(0.76f, 0.56f, 0.36f), true },
+    { FVector(  640, 1280, 0), FRotator(0.f, -125.f, 0.f), 440.f, 270.f, 168.f, FLinearColor(0.56f, 0.70f, 0.48f), false },
+    { FVector(  780,-1220, 0), FRotator(0.f, 130.f, 0.f),  440.f, 270.f, 168.f, FLinearColor(0.52f, 0.58f, 0.62f), false },
+    { FVector( 2170, -640, 0), FRotator(0.f, 180.f, 0.f),  420.f, 240.f, 160.f, FLinearColor(0.74f, 0.60f, 0.40f), false },
 };
 }
 
@@ -150,6 +169,47 @@ AReedClearing::AReedClearing()
         Col->SetRelativeLocationAndRotation(GRuneStones[i].Location + FVector(0, 0, 130), GRuneStones[i].Rotation);
         Col->SetCollisionProfileName(TEXT("BlockAll"));
     }
+
+    // Server-authoritative colliders matching the 5 Trelleborg cottages / boathouse.
+    for (int32 i = 0; i < UE_ARRAY_COUNT(GHouses); ++i)
+    {
+        const FName Name(*FString::Printf(TEXT("HouseCol%d"), i));
+        UBoxComponent* Col = CreateDefaultSubobject<UBoxComponent>(Name);
+        Col->SetupAttachment(RootComponent);
+        const FHouseDef& H = GHouses[i];
+        Col->InitBoxExtent(FVector(H.Width * 0.58f, H.Length * 0.52f, H.WallHeight * 0.9f));
+        Col->SetRelativeLocationAndRotation(H.Location + FVector(0, 0, H.WallHeight * 0.9f), H.Rotation);
+        Col->SetCollisionProfileName(TEXT("BlockAll"));
+    }
+
+    // North Gate tunnel side wall colliders (leaves 610 cm clear center for Launch Ramp).
+    for (int32 i = 0; i < 2; ++i)
+    {
+        const FName Name(*FString::Printf(TEXT("NorthGateCol%d"), i));
+        UBoxComponent* Col = CreateDefaultSubobject<UBoxComponent>(Name);
+        Col->SetupAttachment(RootComponent);
+        Col->InitBoxExtent(FVector(55, 110, 180));
+        Col->SetRelativeLocation(FVector(i == 0 ? -360 : 360, -1740, 180));
+        Col->SetCollisionProfileName(TEXT("BlockAll"));
+    }
+
+    // East River Gate timber post colliders (leaves 840 cm clear avenue to clay/ford).
+    for (int32 i = 0; i < 2; ++i)
+    {
+        const FName Name(*FString::Printf(TEXT("EastGatePostCol%d"), i));
+        UBoxComponent* Col = CreateDefaultSubobject<UBoxComponent>(Name);
+        Col->SetupAttachment(RootComponent);
+        Col->InitBoxExtent(FVector(28, 28, 130));
+        Col->SetRelativeLocation(FVector(920, i == 0 ? -420 : 420, 130));
+        Col->SetCollisionProfileName(TEXT("BlockAll"));
+    }
+
+    // Beached riverbank faering skiff collider.
+    UBoxComponent* RiverBoatCol = CreateDefaultSubobject<UBoxComponent>(TEXT("RiverBoatCol"));
+    RiverBoatCol->SetupAttachment(RootComponent);
+    RiverBoatCol->InitBoxExtent(FVector(205, 68, 45));
+    RiverBoatCol->SetRelativeLocationAndRotation(FVector(1290, 620, 45), FRotator(0.f, 165.f, 0.f));
+    RiverBoatCol->SetCollisionProfileName(TEXT("BlockAll"));
 }
 
 FReedWind AReedClearing::WindAt(const FVector& Location)
@@ -363,10 +423,19 @@ void AReedClearing::BeginPlay()
         const bool bEasternArc = Out.X > 0.55;
         const float ExtraRadius = bEasternArc ? 500.f : 0.f;
         const FVector Bank = Out * (1870.f + ExtraRadius);
-        // Sculpted angular mossy granite crags replacing smooth perimeter mounds!
-        ReedShapes::SculptedRock(this, RootComponent, Bank + FVector(0, 0, -25), Turn,
-            FVector(210.f, bEasternArc ? 440.f : 340.f, Seeds.FRandRange(125.f, 205.f)),
-            100 + Side * 7, FLinearColor(.74f, .80f, .76f), EReedMaterialPreset::CliffStone, 3.0f);
+        if (bEasternArc)
+        {
+            // Keep mossy angular granite crags framing the far shore behind the river.
+            ReedShapes::SculptedRock(this, RootComponent, Bank + FVector(0, 0, -25), Turn,
+                FVector(210.f, 440.f, Seeds.FRandRange(125.f, 205.f)),
+                100 + Side * 7, FLinearColor(.74f, .80f, .76f), EReedMaterialPreset::CliffStone, 3.0f);
+        }
+        else
+        {
+            // Trelleborg turf-and-timber ring rampart framing the clearing perimeter.
+            ReedShapes::RingRampartSegment(this, RootComponent, Bank, Turn,
+                510.f, 240.f, 165.f, 100 + Side * 7);
+        }
         // Towering distant Nordic fjord cliff walls framing the horizon.
         ReedShapes::SculptedRock(this, RootComponent, Out * (Seeds.FRandRange(3700, 5000) + ExtraRadius),
             Turn + FRotator(0, Seeds.FRandRange(-15.f, 15.f), 0),
@@ -412,53 +481,99 @@ void AReedClearing::BeginPlay()
             FVector(340.f, 220.f, 165.f), 500 + GIdx * 11, FLinearColor(.74f, .80f, .76f), EReedMaterialPreset::CliffStone, 3.0f);
     }
 
-    // Iconic WoW-Norse landmarks (strictly outside gameplay/smoke corridors!):
-    // 1. Viking Timber Archway & Twin Glowing Iron Braziers framing the Launch Ramp foot (open 640 cm wide, beam at Z=420).
-    for (double SideX : { -320.0, 320.0 })
+    // Iconic Trelleborg Viking ring fortress landmarks (strictly outside gameplay/smoke corridors!):
+    // 1. Cardinal Trelleborg Timber Gates:
+    //    North Gate (open tunnel leading onto the Launch Ramp, with twin ember braziers)
+    ReedShapes::TrelleborgGate(this, RootComponent, FVector(0.0, -1740.0, 0.0), FRotator(0.f, 90.f, 0.f),
+        640.f, 200.f, 350.f, false, true);
+    //    South Gate & West Gate (recessed barred oak doors + twin ember braziers)
+    ReedShapes::TrelleborgGate(this, RootComponent, FVector(0.0, 1800.0, 0.0), FRotator(0.f, -90.f, 0.f),
+        340.f, 180.f, 290.f, true, true);
+    ReedShapes::TrelleborgGate(this, RootComponent, FVector(-1800.0, 0.0, 0.0), FRotator(0.f, 0.f, 0.f),
+        340.f, 180.f, 290.f, true, true);
+    //    East River Gateposts framing the wide avenue toward the clay bank & river ford
+    for (double SideY : { -420.0, 420.0 })
     {
-        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(SideX, -1680.0, 210.0),
-            FVector(0.32, 0.32, 4.30), FLinearColor(0.58f, 0.44f, 0.34f), EReedMaterialPreset::TreeBark, 2.f);
-        // Dragon-prow rafter horn on top of pillar.
-        ReedShapes::CurvedHorn(this, RootComponent, FVector(SideX, -1680.0, 415.0),
-            FRotator(18.f, SideX < 0 ? 180.f : 0.f, 0.f), 90.f, 11.f, 48.f, 0.f,
-            FLinearColor(0.50f, 0.38f, 0.28f), EReedMaterialPreset::TreeBark);
-        // Iron brazier bowl & warm glowing embers + compact flickering inner flame core.
-        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(SideX * 0.82, -1600.0, 75.0),
-            FVector(0.24, 0.24, 1.50), FLinearColor(0.36f, 0.40f, 0.46f), EReedMaterialPreset::ArmorMetal, 1.f);
-        TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(SideX * 0.82, -1600.0, 152.0),
-            FVector(0.52, 0.52, 0.26), FLinearColor(0.28f, 0.30f, 0.34f), EReedMaterialPreset::ArmorMetal, 1.f);
-        // Glowing ember bed (CarvedRune steady warm glow, no boxy water-shader orb).
-        TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(SideX * 0.82, -1600.0, 162.0),
-            FVector(0.36, 0.36, 0.12), FLinearColor(0.95f, 0.36f, 0.06f), EReedMaterialPreset::CarvedRune, 1.f, FRotator::ZeroRotator, false);
-        TexturedPart(this, RootComponent, TEXT("Cone"), FVector(SideX * 0.82, -1600.0, 174.0),
-            FVector(0.18, 0.18, 0.24), FLinearColor(1.0f, 0.72f, 0.22f), EReedMaterialPreset::CarvedRune, 1.f, FRotator::ZeroRotator, false);
-        TexturedPart(this, RootComponent, TEXT("Sphere"), FVector(SideX * 0.82, -1600.0, 170.0),
-            FVector(0.28, 0.28, 0.30), FLinearColor(1.0f, 0.56f, 0.14f), EReedMaterialPreset::WindMist, 1.f, FRotator::ZeroRotator, false, -1.f, 0.32f);
-        auto* FireLight = NewObject<UPointLightComponent>(this);
-        FireLight->SetupAttachment(RootComponent);
-        FireLight->SetRelativeLocation(FVector(SideX * 0.82, -1600.0, 195.0));
-        FireLight->SetIntensity(3500.f);
-        FireLight->SetLightColor(FLinearColor(1.0f, 0.52f, 0.14f));
-        FireLight->SetAttenuationRadius(950.f);
-        FireLight->SetCastShadows(false);
-        FireLight->RegisterComponent();
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(920.0, SideY, 130.0),
+            FVector(0.28, 0.28, 2.70), FLinearColor(0.56f, 0.42f, 0.30f), EReedMaterialPreset::TreeBark, 2.f);
+        ReedShapes::CurvedHorn(this, RootComponent, FVector(920.0, SideY, 260.0),
+            FRotator(16.f, SideY < 0 ? -90.f : 90.f, 0.f), 58.f, 7.5f, 32.f, 0.f,
+            FLinearColor(0.46f, 0.34f, 0.24f), EReedMaterialPreset::TreeBark);
+        TexturedPart(this, RootComponent, TEXT("Cube"), FVector(920.0, SideY + (SideY < 0 ? 34.0 : -34.0), 215.0),
+            FVector(0.18, 0.18, 0.26), FLinearColor(1.0f, 0.68f, 0.24f),
+            EReedMaterialPreset::CarvedRune, 1.f, FRotator::ZeroRotator, false);
+        auto* GateGlow = NewObject<UPointLightComponent>(this);
+        GateGlow->SetupAttachment(RootComponent);
+        GateGlow->SetRelativeLocation(FVector(920.0, SideY + (SideY < 0 ? 40.0 : -40.0), 215.0));
+        GateGlow->SetIntensity(1400.f);
+        GateGlow->SetLightColor(FLinearColor(1.0f, 0.58f, 0.20f));
+        GateGlow->SetAttenuationRadius(650.f);
+        GateGlow->SetCastShadows(false);
+        GateGlow->RegisterComponent();
     }
-    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0.0, -1680.0, 425.0),
-        FVector(7.20, 0.36, 0.38), FLinearColor(0.54f, 0.40f, 0.30f), EReedMaterialPreset::TreeBark, 3.f);
 
-    // 2. Four carved Norse standing RuneStone monoliths around the meadow rim (shared transforms with RuneStoneCol0..3).
+    // 2. Axial Trelleborg plank cross-avenue & inner ring-street (ground-level, shadowless).
+    const FLinearColor RoadWood(0.68f, 0.54f, 0.40f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0.0, 20.0, 0.4),
+        FVector(32.40, 2.20, 0.012), RoadWood, EReedMaterialPreset::TreeBark, 8.f, FRotator(0.f, 90.f, 0.f), false);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(-375.0, 0.0, 0.42),
+        FVector(25.30, 2.20, 0.012), RoadWood, EReedMaterialPreset::TreeBark, 8.f, FRotator::ZeroRotator, false);
+    TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(0.0, 0.0, 0.45),
+        FVector(5.20, 5.20, 0.010), FLinearColor(0.76f, 0.78f, 0.76f), EReedMaterialPreset::CliffStone, 3.f, FRotator::ZeroRotator, false);
+    for (int32 rs = 0; rs < 18; ++rs)
+    {
+        const float AngleDeg = 82.f + rs * (180.f / 17.f);
+        const FRotator Rot(0.f, AngleDeg, 0.f);
+        TexturedPart(this, RootComponent, TEXT("Cube"), Rot.Vector() * 1520.0 + FVector(0, 0, 0.38),
+            FVector(1.30, 3.10, 0.010), RoadWood, EReedMaterialPreset::TreeBark, 2.f, Rot, false);
+    }
+
+    // 3. Cozy Pallet-Town-scale curved Trelleborg cottages & far-shore boathouse (shared with HouseCol0..4).
+    for (const FHouseDef& H : GHouses)
+    {
+        ReedShapes::VikingHouse(this, RootComponent, H.Location, H.Rotation,
+            H.Length, H.Width, H.WallHeight, H.RoofTint, H.bHasPorchHearth);
+    }
+    // Yrsa's wooden net-drying frame & woven reed baskets beside the SW cottage.
+    TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(-820.0, 960.0, 68.0),
+        FVector(0.09, 0.09, 1.36), FLinearColor(0.54f, 0.40f, 0.28f), EReedMaterialPreset::TreeBark, 1.f);
+    TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(-730.0, 910.0, 68.0),
+        FVector(0.09, 0.09, 1.36), FLinearColor(0.54f, 0.40f, 0.28f), EReedMaterialPreset::TreeBark, 1.f);
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(-775.0, 935.0, 126.0),
+        FVector(0.08, 1.24, 0.08), FLinearColor(0.54f, 0.40f, 0.28f), EReedMaterialPreset::TreeBark, 1.f, FRotator(0.f, -28.f, 0.f));
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(-775.0, 935.0, 74.0),
+        FVector(0.04, 0.96, 0.92), FLinearColor(0.84f, 0.78f, 0.62f), EReedMaterialPreset::WovenCloth, 2.f, FRotator(0.f, -28.f, 0.f));
+    for (int32 bk = 0; bk < 2; ++bk)
+    {
+        TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(-805.0 + bk * 44.0, 1005.0 - bk * 18.0, 20.0),
+            FVector(0.32, 0.32, 0.38), FLinearColor(0.88f, 0.72f, 0.40f), EReedMaterialPreset::WovenRush, 1.5f);
+    }
+
+    // 4. Four carved Norse standing RuneStone monoliths framing the inner cross-plaza corners (shared with RuneStoneCol0..3).
     for (const FRuneStoneDef& Def : GRuneStones)
     {
         ReedShapes::RuneStone(this, RootComponent, Def.Location, Def.Rotation, Def.Height, Def.Width, Def.GlowColor);
     }
 
-    // 3. Weathered wooden riverbank mooring posts flanking the crossing corridor (leaving ford open).
+    // 5. Weathered wooden riverbank mooring posts, low landing pier & beached clinker faering skiff.
     for (double PostY : { -780.0, -340.0, 340.0, 780.0 })
     {
         TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(1365.0, PostY, 48.0),
             FVector(0.18, 0.18, 1.15), FLinearColor(0.62f, 0.48f, 0.36f),
             EReedMaterialPreset::TreeBark, 1.5f, FRotator(0.f, 0.f, PostY < 0 ? 4.f : -4.f));
     }
+    TexturedPart(this, RootComponent, TEXT("Cube"), FVector(1410.0, 480.0, 10.0),
+        FVector(2.20, 0.96, 0.10), FLinearColor(0.66f, 0.50f, 0.36f), EReedMaterialPreset::TreeBark, 2.f);
+    for (double px : { 1320.0, 1500.0 })
+    {
+        for (double py : { 438.0, 522.0 })
+        {
+            TexturedPart(this, RootComponent, TEXT("Cylinder"), FVector(px, py, 16.0),
+                FVector(0.14, 0.14, 0.56), FLinearColor(0.46f, 0.34f, 0.24f), EReedMaterialPreset::TreeBark, 1.f);
+        }
+    }
+    ReedShapes::VikingBoat(this, RootComponent, FVector(1290.0, 620.0, 10.0),
+        FRotator(4.f, 165.f, 6.f), 420.f, 135.f, 62.f, false);
 
     // Wet clay bank (X in [920, 1380], |Y| <= 950).
     FRandomStream RiverSeeds(881);
@@ -624,6 +739,10 @@ void AReedClearing::BeginPlay()
     TexturedPart(this, RootComponent, TEXT("Cube"), FVector(0, -5500, 1.5),
         FVector(140.0, 54.0, 0.03), FLinearColor::White,
         EReedMaterialPreset::FjordWater, 24.f, FRotator::ZeroRotator, false);
+
+    // Moored Viking longship / knarr gently bobbing below the Launch Cliff overlook.
+    FjordShipPivot = ReedShapes::VikingBoat(this, RootComponent, FVector(-680.0, -4850.0, 14.0),
+        FRotator(0.f, 22.f, 0.f), 1150.f, 280.f, 125.f, true, FLinearColor(0.84f, 0.24f, 0.14f));
 
     // Three thermals: stacked translucent glowing mist rings ascending from Z = 250 to 2400.
     struct FThermalVisual
@@ -833,5 +952,14 @@ void AReedClearing::Tick(float DeltaSeconds)
             if (Streak.Y > 1030.0) Streak.Y = -1030.0 + (Streak.Y - 1030.0);
             Mesh->SetRelativeLocation(FVector(Streak.BaseX, Streak.Y, Streak.Z));
         }
+    }
+
+    if (USceneComponent* Ship = FjordShipPivot.Get())
+    {
+        Ship->SetRelativeLocation(FVector(-680.0, -4850.0, 14.0 + FMath::Sin(VisualTime * 1.1) * 5.0));
+        Ship->SetRelativeRotation(FRotator(
+            FMath::Sin(VisualTime * 0.85) * 1.6f,
+            22.f,
+            FMath::Cos(VisualTime * 1.15) * 2.6f));
     }
 }

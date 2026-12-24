@@ -101,5 +101,6 @@ private:
     TArray<FPennantAnim> Pennants;
     TArray<FRiverStreakAnim> RiverStreaks;
     TWeakObjectPtr<class APostProcessVolume> ViewSettings;
+    TWeakObjectPtr<USceneComponent> FjordShipPivot;
     double VisualTime = 0.0;
 };
