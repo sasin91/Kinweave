@@ -41,7 +41,7 @@ Separate windows (`local`, `host`, `join`, `offline`) keep identical camera-stee
 | Launch / `Wingbeat` climb | `Space` | `RightShift` | `Y` / Triangle |
 | `Gust Surge` (spend vigor forward) | `LeftShift` or right-click | `RCtrl` | `RB` / `RT` / `B` / `LB` |
 | Toggle Character & Wyrm Pane | `Tab` | `Backspace` | — |
-| Release cursor | `Esc` | `Esc` | — |
+| Game Menu (Options / Controls / Return / Exit) | `Esc` | `Esc` | — |
 | Toggle controls card & activity tracker | `F1` | `F1` | — |
 
 Keeping **Dismount** on its own key (`X` / `M` / `DPad Down`) leaves **Interact** (`E` / `U` / `A`) free while mounted so riders can swoop low over available `AReedForage` (260 cm 2D, `|ΔZ| <= 280 cm`) and gather reeds or berries without leaving the saddle. Idle airborne flight glides gently downward (`-95` to `-360 cm/s`) and flares cleanly to perched on touchdown (`FlightSpeed = 0`).

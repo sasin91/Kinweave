@@ -65,6 +65,9 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
     float DashQuirkTimer = 0.f;
 
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Reedwake")
+    bool bSprinting = false;
+
     void AssignSlot(int32 InSlot);
     virtual void UnPossessed() override;
 
@@ -98,6 +101,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Reedwake")
     void ReturnToClearing();
 
+    UFUNCTION(BlueprintCallable, Category = "Reedwake")
+    void SetSprinting(bool bInSprinting);
+
     void SetMouseSensitivity(float Value) { MouseSensitivity = FMath::Clamp(Value, 0.50f, 2.00f); }
     float GetMouseSensitivity() const { return MouseSensitivity; }
     void SetInvertLookY(bool bInvert) { bInvertLookY = bInvert; }
@@ -130,6 +136,12 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerReturnToClearing();
 
+    UFUNCTION(Server, Reliable)
+    void ServerSetSprinting(bool bNewSprinting);
+
+    UFUNCTION(Server, Reliable)
+    void ServerCoyoteJump();
+
     UFUNCTION()
     void OnRep_Slot();
 
@@ -142,6 +154,9 @@ private:
     void UpdateRiderPosture(float DeltaSeconds);
     void JumpOrWingbeatPressed();
     void JumpOrWingbeatReleased();
+    void OnSprintOrSurgePressed();
+    void OnSprintReleased();
+    void ToggleGamepadSprint();
     void KickOrGustSurge();
     void ThrowOrGustSurge();
 
@@ -184,6 +199,14 @@ private:
     bool bGameMenuOpen = false;
     float MouseSensitivity = 1.0f;
     bool bInvertLookY = false;
+    bool bSprintKeyDown = false;
+    bool bGamepadSprintToggled = false;
+    float CoyoteTimer = 0.f;
+    float JumpBufferTimer = 0.f;
+    bool bUsedCoyoteJump = false;
+    bool bWasFallingOnFoot = false;
+    float LandingDipTimer = 0.f;
+    float MountBlendAlpha = 1.f;
     double NextPlayAt = 0;
     double NextReturnAt = 0;
     float LastAimYaw = 0.f;
@@ -251,6 +274,9 @@ private:
         WindSurge,
         WindAutoLand,
         WindDismount,
+        LocoSprint,
+        LocoJump,
+        LocoReturn,
         Done
     };
 

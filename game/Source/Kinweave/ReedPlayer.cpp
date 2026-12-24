@@ -86,6 +86,7 @@ void AReedPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AReedPlayer, BankAngle);
     DOREPLIFETIME(AReedPlayer, WingbeatVisualTimer);
     DOREPLIFETIME(AReedPlayer, DashQuirkTimer);
+    DOREPLIFETIME(AReedPlayer, bSprinting);
 }
 
 void AReedPlayer::AssignSlot(int32 InSlot)
@@ -114,6 +115,11 @@ void AReedPlayer::OnRep_MountedWyrm()
 {
     bHasLastAimYaw = false;
     bUseControllerRotationYaw = (MountedWyrm == nullptr);
+    if (MountedWyrm)
+    {
+        MountBlendAlpha = 0.f;
+        bSprinting = false;
+    }
     if (UCharacterMovementComponent* Move = GetCharacterMovement())
     {
         Move->SetMovementMode(MountedWyrm ? MOVE_Flying : MOVE_Walking);
@@ -311,6 +317,7 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
 
     if (MountedWyrm)
     {
+        MountBlendAlpha = FMath::Clamp(MountBlendAlpha + DeltaSeconds / 0.22f, 0.f, 1.f);
         const bool bGlidingFast = bTailwind && FlightSpeed >= 1350.f;
         // UE pitch sign: negative pitch leans torso (+Z) forward toward +X.
         TargetRiderPitch = (bGlidingFast ? -28.f : -16.f) + FlightPitch * 0.55f;
@@ -332,6 +339,7 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
     }
     else
     {
+        MountBlendAlpha = 1.f;
         const float GroundSpeed = GetVelocity().Size2D();
         const bool bFalling = GetCharacterMovement() && GetCharacterMovement()->IsFalling();
         if (bFalling)
@@ -343,14 +351,25 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         }
         else if (GroundSpeed > 15.f)
         {
-            WalkPhase += DeltaSeconds * FMath::Clamp(GroundSpeed / 120.f, 2.f, 9.f);
-            const float SwingAmp = FMath::Clamp(GroundSpeed / 460.f, 0.f, 1.f);
+            const float RateScale = bSprinting ? 1.25f : 1.0f;
+            WalkPhase += DeltaSeconds * FMath::Clamp(GroundSpeed / 120.f, 2.f, 10.f) * RateScale;
+            const float SwingAmp = FMath::Clamp(GroundSpeed / 460.f, 0.f, 1.2f);
             const float LegSwing = FMath::Sin(WalkPhase) * 32.f * SwingAmp;
             const float ArmSwing = -FMath::Sin(WalkPhase) * 28.f * SwingAmp;
             TargetLeftLegPitch = LegSwing;
             TargetRightLegPitch = -LegSwing;
             TargetLeftArmPitch = ArmSwing;
             TargetRightArmPitch = -ArmSwing;
+            if (bSprinting)
+            {
+                TargetRiderPitch = -10.f;
+            }
+        }
+        if (LandingDipTimer > 0.f)
+        {
+            const float Dip = FMath::Sin((LandingDipTimer / 0.22f) * PI);
+            TargetLeftLegPitch = FMath::Lerp(TargetLeftLegPitch, 22.f, Dip);
+            TargetRightLegPitch = FMath::Lerp(TargetRightLegPitch, 22.f, Dip);
         }
     }
 
@@ -371,12 +390,18 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
         const FVector WyrmPivotOffset(0.0, 0.0, -82.0);
         const FVector SeatedOffset(4.0, 0.0, 92.0);
         const FQuat LeanRot = FRotator(CurrentRiderPitch, 0.f, CurrentRiderRoll).Quaternion();
-        RiderBody->SetRelativeLocation(WyrmPivotOffset + QuirkOffset + QuirkQuat.RotateVector(SeatedOffset));
+        const FVector TargetLoc = WyrmPivotOffset + QuirkOffset + QuirkQuat.RotateVector(SeatedOffset);
+        const float SmoothAlpha = FMath::InterpEaseOut(0.f, 1.f, MountBlendAlpha, 2.0f);
+        const float ArcZ = FMath::Sin(SmoothAlpha * PI) * 28.f;
+        RiderBody->SetRelativeLocation(FMath::Lerp(FVector(0.0, 0.0, -10.0), TargetLoc, SmoothAlpha) + FVector(0.0, 0.0, ArcZ));
         RiderBody->SetRelativeRotation(QuirkQuat * LeanRot);
     }
     else
     {
-        RiderBody->SetRelativeLocation(FVector::ZeroVector);
+        const float DipZ = (LandingDipTimer > 0.f)
+            ? -12.f * FMath::Sin((LandingDipTimer / 0.22f) * PI)
+            : 0.f;
+        RiderBody->SetRelativeLocation(FVector(0.0, 0.0, DipZ));
         RiderBody->SetRelativeRotation(FRotator(CurrentRiderPitch, 0.f, CurrentRiderRoll));
     }
 
@@ -661,6 +686,7 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
     Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
     Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
+    Input->BindKey(EKeys::Gamepad_LeftThumbstick, IE_Pressed, this, &AReedPlayer::ToggleGamepadSprint);
     if (IsSplitScreenGuest())
     {
         Input->BindKey(EKeys::U, IE_Pressed, this, &AReedPlayer::Interact);
@@ -669,13 +695,15 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
         Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
         Input->BindKey(EKeys::RightShift, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
         Input->BindKey(EKeys::RightShift, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
-        Input->BindKey(EKeys::RightControl, IE_Pressed, this, &AReedPlayer::GustSurge);
+        Input->BindKey(EKeys::RightControl, IE_Pressed, this, &AReedPlayer::OnSprintOrSurgePressed);
+        Input->BindKey(EKeys::RightControl, IE_Released, this, &AReedPlayer::OnSprintReleased);
     }
     else
     {
         Input->BindKey(EKeys::E, IE_Pressed, this, &AReedPlayer::Interact);
         Input->BindKey(EKeys::X, IE_Pressed, this, &AReedPlayer::Dismount);
-        Input->BindKey(EKeys::LeftShift, IE_Pressed, this, &AReedPlayer::GustSurge);
+        Input->BindKey(EKeys::LeftShift, IE_Pressed, this, &AReedPlayer::OnSprintOrSurgePressed);
+        Input->BindKey(EKeys::LeftShift, IE_Released, this, &AReedPlayer::OnSprintReleased);
         Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
         Input->BindKey(EKeys::SpaceBar, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
         Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
@@ -712,6 +740,20 @@ void AReedPlayer::Tick(float DeltaSeconds)
         const float TargetArmLen = MountedWyrm ? 640.f : 395.f;
         CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetArmLen, DeltaSeconds, 5.f);
     }
+    if (ViewCamera)
+    {
+        float TargetFov = 90.f;
+        if (MountedWyrm)
+        {
+            TargetFov = (bTailwind || DashQuirkTimer > 0.f) ? 104.f : 94.f;
+        }
+        else if (bSprinting && GetVelocity().Size2D() > 300.f)
+        {
+            TargetFov = 96.f;
+        }
+        ViewCamera->SetFieldOfView(FMath::FInterpTo(ViewCamera->FieldOfView, TargetFov, DeltaSeconds, 5.f));
+    }
+    LandingDipTimer = FMath::Max(0.f, LandingDipTimer - DeltaSeconds);
 
     bool bNearGroundWhileMounted = false;
     float TurnAgilityScale = 1.0f;
@@ -855,10 +897,32 @@ void AReedPlayer::Tick(float DeltaSeconds)
         bHasLastAimYaw = false;
         if (UCharacterMovementComponent* Move = GetCharacterMovement())
         {
+            if (Move->IsMovingOnGround())
+            {
+                if (bWasFallingOnFoot)
+                {
+                    LandingDipTimer = 0.22f;
+                    bUsedCoyoteJump = false;
+                    if (JumpBufferTimer > 0.f && IsLocallyControlled())
+                    {
+                        Jump();
+                        JumpBufferTimer = 0.f;
+                        bUsedCoyoteJump = true;
+                    }
+                }
+                CoyoteTimer = 0.14f;
+            }
+            else
+            {
+                CoyoteTimer = FMath::Max(0.f, CoyoteTimer - DeltaSeconds);
+            }
+            JumpBufferTimer = FMath::Max(0.f, JumpBufferTimer - DeltaSeconds);
+            bWasFallingOnFoot = Move->IsFalling();
+
             switch (AReedClearing::SurfaceAt(GetWorld(), GetActorLocation()))
             {
             case EReedSurface::Clay:
-                Move->MaxWalkSpeed = 480.f;
+                Move->MaxWalkSpeed = bSprinting ? 540.f : 480.f;
                 Move->GroundFriction = 0.65f;
                 Move->BrakingDecelerationWalking = 160.f;
                 Move->MaxAcceleration = 480.f;
@@ -880,14 +944,14 @@ void AReedPlayer::Tick(float DeltaSeconds)
                 }
                 if (bAtFord && bHasCurrentSense)
                 {
-                    Move->MaxWalkSpeed = 450.f;
+                    Move->MaxWalkSpeed = bSprinting ? 580.f : 450.f;
                     Move->GroundFriction = 7.f;
                     Move->BrakingDecelerationWalking = 1800.f;
                     Move->MaxAcceleration = 1800.f;
                 }
                 else
                 {
-                    Move->MaxWalkSpeed = 320.f;
+                    Move->MaxWalkSpeed = bSprinting ? 390.f : 320.f;
                     Move->GroundFriction = 3.5f;
                     Move->BrakingDecelerationWalking = 900.f;
                     Move->MaxAcceleration = 1200.f;
@@ -901,7 +965,7 @@ void AReedPlayer::Tick(float DeltaSeconds)
             case EReedSurface::Grass:
             case EReedSurface::Mat:
             default:
-                Move->MaxWalkSpeed = 460.f;
+                Move->MaxWalkSpeed = bSprinting ? 680.f : 460.f;
                 Move->GroundFriction = 8.f;
                 Move->BrakingDecelerationWalking = 2048.f;
                 Move->MaxAcceleration = 2048.f;
@@ -940,6 +1004,13 @@ void AReedPlayer::Tick(float DeltaSeconds)
     }
     else
     {
+        const bool bMovingOnFoot = (Forward > 0.1f || FMath::Abs(Right) > 0.1f);
+        if (!bMovingOnFoot) bGamepadSprintToggled = false;
+        const bool bWantedSprint = (bSprintKeyDown || bGamepadSprintToggled) && bMovingOnFoot;
+        if (!MountedWyrm && bWantedSprint != bSprinting && Scenario.IsEmpty())
+        {
+            SetSprinting(bWantedSprint);
+        }
         if (Forward != 0.f) AddMovementInput(GetActorForwardVector(), Forward);
         if (Right != 0.f) AddMovementInput(GetActorRightVector(), Right);
     }
@@ -1010,6 +1081,57 @@ void AReedPlayer::ToggleMount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Mo
 void AReedPlayer::Dismount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Dismount); }
 void AReedPlayer::ReturnToClearing() { ServerReturnToClearing(); }
 
+void AReedPlayer::SetSprinting(bool bInSprinting)
+{
+    if (bSprinting == bInSprinting) return;
+    bSprinting = bInSprinting;
+    if (!HasAuthority())
+    {
+        ServerSetSprinting(bInSprinting);
+    }
+}
+
+void AReedPlayer::ServerSetSprinting_Implementation(bool bNewSprinting)
+{
+    bSprinting = MountedWyrm ? false : bNewSprinting;
+}
+
+void AReedPlayer::ServerCoyoteJump_Implementation()
+{
+    if (MountedWyrm) return;
+    UCharacterMovementComponent* Move = GetCharacterMovement();
+    if (Move && Move->IsFalling() && CoyoteTimer > 0.f && !bUsedCoyoteJump)
+    {
+        LaunchCharacter(FVector(0.f, 0.f, Move->JumpZVelocity), false, true);
+        CoyoteTimer = 0.f;
+        bUsedCoyoteJump = true;
+    }
+}
+
+void AReedPlayer::OnSprintOrSurgePressed()
+{
+    if (bGameMenuOpen) return;
+    if (MountedWyrm)
+    {
+        GustSurge();
+    }
+    else
+    {
+        bSprintKeyDown = true;
+    }
+}
+
+void AReedPlayer::OnSprintReleased()
+{
+    bSprintKeyDown = false;
+}
+
+void AReedPlayer::ToggleGamepadSprint()
+{
+    if (bGameMenuOpen || MountedWyrm) return;
+    bGamepadSprintToggled = !bGamepadSprintToggled;
+}
+
 void AReedPlayer::ServerReturnToClearing_Implementation()
 {
     UWorld* World = GetWorld();
@@ -1043,7 +1165,24 @@ void AReedPlayer::JumpOrWingbeatPressed()
     }
     else
     {
-        Jump();
+        UCharacterMovementComponent* Move = GetCharacterMovement();
+        if (Move && Move->IsMovingOnGround())
+        {
+            Jump();
+            CoyoteTimer = 0.f;
+            bUsedCoyoteJump = true;
+        }
+        else if (Move && CoyoteTimer > 0.f && !bUsedCoyoteJump)
+        {
+            LaunchCharacter(FVector(0.f, 0.f, Move->JumpZVelocity), false, true);
+            if (!HasAuthority()) ServerCoyoteJump();
+            CoyoteTimer = 0.f;
+            bUsedCoyoteJump = true;
+        }
+        else
+        {
+            JumpBufferTimer = 0.12f;
+        }
     }
 }
 
@@ -1277,6 +1416,8 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
         if (NearestWyrm && NearestWyrm->TryMount(this))
         {
             MountedWyrm = NearestWyrm;
+            MountBlendAlpha = 0.f;
+            bSprinting = false;
             FlightSpeed = 0.f;
             FlightPitch = 0.f;
             Vigor = FMath::Max(Vigor, 2.f);
@@ -1324,6 +1465,8 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
         if (NearestWyrm && NearestWyrm->TryMount(this))
         {
             MountedWyrm = NearestWyrm;
+            MountBlendAlpha = 0.f;
+            bSprinting = false;
             FlightSpeed = 0.f;
             FlightPitch = 0.f;
             Vigor = FMath::Max(Vigor, 2.f);
@@ -1450,6 +1593,60 @@ void AReedPlayer::SmokeStep()
         if (It->Slot < 1 || It->Slot > 2 || LastResponse[It->Slot - 1] == It->Reaction) continue;
         LastResponse[It->Slot - 1] = It->Reaction;
         UE_LOG(LogTemp, Display, TEXT("ReedTest p%d %s"), It->Slot, *It->Reaction);
+    }
+
+    if (Scenario == TEXT("locomotion"))
+    {
+        switch (SmokePhase)
+        {
+        case ESmokePhase::WaitPlayers:
+            SetSprinting(true);
+            SmokeMovePoint = GetActorLocation() + FVector(0.0, -900.0, 0.0);
+            bHasSmokeMovePoint = true;
+            SmokePhase = ESmokePhase::LocoSprint;
+            PhaseTicks = 0;
+            break;
+        case ESmokePhase::LocoSprint:
+            ++PhaseTicks;
+            if (GetVelocity().Size2D() >= 600.f)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest sprint-speed-ok"));
+                bHasSmokeMovePoint = false;
+                SetSprinting(false);
+                Jump();
+                SmokePhase = ESmokePhase::LocoJump;
+                PhaseTicks = 0;
+                bSawFlight = false;
+            }
+            break;
+        case ESmokePhase::LocoJump:
+            ++PhaseTicks;
+            if (GetCharacterMovement()->IsFalling())
+            {
+                bSawFlight = true;
+            }
+            else if (bSawFlight && GetCharacterMovement()->IsMovingOnGround())
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest jump-land-ok"));
+                ReturnToClearing();
+                SmokePhase = ESmokePhase::LocoReturn;
+                PhaseTicks = 0;
+            }
+            break;
+        case ESmokePhase::LocoReturn:
+            ++PhaseTicks;
+            if (FVector::Dist2D(GetActorLocation(), FVector(-132.0, -120.0, 100.0)) <= 120.0)
+            {
+                UE_LOG(LogTemp, Display, TEXT("ReedTest returned-to-clearing"));
+                SmokePhase = ESmokePhase::Done;
+            }
+            break;
+        default:
+            bHasSmokeMovePoint = false;
+            SmokeMoveTarget.Reset();
+            break;
+        }
+        return;
     }
 
     if (Scenario == TEXT("windriding"))

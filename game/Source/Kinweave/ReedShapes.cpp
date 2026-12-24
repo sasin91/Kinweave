@@ -5,12 +5,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 
 UStaticMeshComponent* ReedShapes::Part(AActor* Owner, USceneComponent* Parent, const TCHAR* Mesh,
-    FVector RelativeLocation, FVector Scale, FLinearColor Color, FRotator Rotation)
+    FVector RelativeLocation, FVector Scale, FLinearColor Color, FRotator Rotation, bool bCastShadow)
 {
     UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(Owner);
     Part->SetupAttachment(Parent);
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Part->SetCanEverAffectNavigation(false);
+    Part->SetCastShadow(bCastShadow);
     Part->SetRelativeTransform(FTransform(Rotation, RelativeLocation, Scale));
     const FString Path = FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Mesh, Mesh);
     Part->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *Path));

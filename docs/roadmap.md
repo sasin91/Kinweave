@@ -30,13 +30,19 @@ Refines Windriding feel and clarity before the full art pass:
 - **Frosted-glass WoW-inspired HUD (`SReedControlsOverlay`).** Replaces the plain text card with four hit-test-invisible frosted-glass regions: top-left shortcut card, top-right `REEDWAKE` 5-item activity tracker (`F1` toggles both), `Tab`-toggled Character & Wyrm Pane (`Backspace` for split-screen P2) and a mounted-only bottom flight bar with 3 glass vigor orbs and a Tailwind airspeed gauge.
 - **Verification.** Suite `windriding` in `tools/verify-unreal.py` **passed** (`wyrm-mounted`, `wyrm-launched`, `wyrm-tailwind`, `wyrm-thermal-lift`, `wyrm-gust-surge`, `wyrm-dash-quirk=aero-barrel-roll`, `wyrm-auto-landed`, `wyrm-dismounted`).
 
-## Milestone 6 — Locomotion & visual pass (planned)
+## Milestone 6 — Locomotion feel & living clearing visuals (completed)
 
-Once the Windriding flight loop feels joyful in live playtests:
+Refines day-to-day movement feel, UI ergonomics and atmospheric clarity ahead of rigged meshes and PBR shaders:
 
-1. **Locomotion feel.** Tune ground sprint/dodge responsiveness, coyote time, landing recovery and mount/dismount transitions.
-2. **First art & shader pass.** Replace procedural placeholder shapes on characters, wyrms and the clearing with rigged meshes, PBR materials and dedicated water/sky/wind shaders.
-3. **Live-display & hardware verification.** Validate secondary `SWindow` Vulkan rendering, two-player flight feel and physical gamepads.
+1. **WoW-style `Esc` Game Menu.** Centered frosted-glass menu (Main, Options and Controls sub-pages) with mouse sensitivity, invert Y, HUD toggle, fullscreen toggle, `Return to Clearing` and exit, closing the Character & Wyrm Pane first when open.
+2. **Ground locomotion feel.** Surface-aware Sprint (`LeftShift` held on foot, `RCtrl` for split-screen P2, `L3` toggle on gamepad), `0.14 s` coyote time, `0.12 s` jump buffering, landing dip recovery, smooth `0.22 s` mount arc and dynamic FOV (`90°–104°`).
+3. **Living clearing visuals & shadow polish.** Shadowless thermal mist rings, ridge-lift ribbons, cloud puffs and water sheets (eliminates dark dashed rings on the meadow), rising/spinning thermals, swaying wind ribbons, fluttering Launch Cliff pennants, wrapping shallow-river current streaks and tuned Norse sun/skylight/fog atmosphere.
+4. **Headless verification.** Adds the `locomotion_m6` suite in `tools/verify-unreal.py` covering ground sprint speed, jump/landing and `ReturnToClearing()`.
+
+### Next art pass (planned)
+
+- Replace procedural placeholder shapes on characters, wyrms and the clearing with rigged meshes, PBR materials and dedicated water/sky/wind shaders.
+- Validate secondary `SWindow` Vulkan rendering, two-player flight feel and physical gamepads on hardware.
 
 ## Longer-term directions
 

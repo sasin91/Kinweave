@@ -20,6 +20,9 @@ struct FReedWind
     bool bInRidgeLift = false;
 };
 
+class USceneComponent;
+class UStaticMeshComponent;
+
 // A single replicated anchor builds the same placeholder landscape on each peer.
 UCLASS()
 class KINWEAVE_API AReedClearing : public AActor
@@ -37,4 +40,43 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+
+private:
+    struct FThermalRingAnim
+    {
+        TWeakObjectPtr<USceneComponent> Pivot;
+        double BaseX = 0.0;
+        double BaseY = 0.0;
+        double HeightOffset = 0.0;
+        float SpinDegPerSec = 18.f;
+    };
+
+    struct FWindRibbonAnim
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        FVector BasePos = FVector::ZeroVector;
+        float Phase = 0.f;
+        float BaseYaw = 0.f;
+    };
+
+    struct FPennantAnim
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        float Phase = 0.f;
+    };
+
+    struct FRiverStreakAnim
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        double BaseX = 0.0;
+        double Y = 0.0;
+        double Z = 3.05;
+    };
+
+    TArray<FThermalRingAnim> ThermalRings;
+    TArray<FWindRibbonAnim> WindRibbons;
+    TArray<FPennantAnim> Pennants;
+    TArray<FRiverStreakAnim> RiverStreaks;
+    double VisualTime = 0.0;
 };

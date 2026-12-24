@@ -14,6 +14,7 @@ AReedClearing::AReedClearing()
 {
     bReplicates = true;
     bAlwaysRelevant = true;
+    PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Clearing")));
     UBoxComponent* Ground = CreateDefaultSubobject<UBoxComponent>(TEXT("Ground"));
     Ground->SetupAttachment(RootComponent);
@@ -156,19 +157,22 @@ void AReedClearing::BeginPlay()
 
     auto* Sun = NewObject<UDirectionalLightComponent>(this);
     Sun->SetMobility(EComponentMobility::Movable);
-    Sun->SetWorldRotation(FRotator(-38, 42, 0));
-    Sun->SetIntensity(4.f);
-    Sun->SetLightColor(FLinearColor(1.f, .84f, .65f));
+    Sun->SetWorldRotation(FRotator(-34.f, 40.f, 0.f));
+    Sun->SetIntensity(4.2f);
+    Sun->SetLightColor(FLinearColor(1.f, .86f, .68f));
     Sun->SetAtmosphereSunLight(true);
     Sun->RegisterComponent();
     NewObject<USkyAtmosphereComponent>(this)->RegisterComponent();
     auto* Sky = NewObject<USkyLightComponent>(this);
     Sky->SetMobility(EComponentMobility::Movable);
-    Sky->SetIntensity(0.7f);
+    Sky->bRealTimeCapture = true;
+    Sky->SetIntensity(0.85f);
     Sky->RegisterComponent();
     auto* Mist = NewObject<UExponentialHeightFogComponent>(this);
-    Mist->SetFogDensity(.035f);
-    Mist->SetFogInscatteringColor(FLinearColor(.51f, .69f, .78f));
+    Mist->SetFogDensity(.008f);
+    Mist->SetStartDistance(1600.f);
+    Mist->SetFogHeightFalloff(0.15f);
+    Mist->SetFogInscatteringColor(FLinearColor(.54f, .72f, .82f));
     Mist->RegisterComponent();
 
     using ReedShapes::Part;
@@ -245,7 +249,7 @@ void AReedClearing::BeginPlay()
 
     // Shallow river (X in [1380, 1980], |Y| <= 1150) with teal-slate water sheet at Z = 3.0.
     Part(this, RootComponent, TEXT("Cube"), FVector(1680, 0, 1.5),
-        FVector(6.00, 23.0, 0.03), FLinearColor(.14f, .38f, .44f));
+        FVector(6.00, 23.0, 0.03), FLinearColor(.14f, .38f, .44f), FRotator::ZeroRotator, false);
 
     // Lighter current streaks elongated along +Y to telegraph downstream drift.
     for (int32 Col = 0; Col < 5; ++Col)
@@ -259,9 +263,11 @@ void AReedClearing::BeginPlay()
                 continue;
             }
             const bool bBright = ((Col + Row) & 1) == 0;
-            Part(this, RootComponent, TEXT("Cube"), FVector(SX, SY, 3.05),
+            UStaticMeshComponent* Streak = Part(this, RootComponent, TEXT("Cube"), FVector(SX, SY, 3.05),
                 FVector(bBright ? 0.14 : 0.09, bBright ? 1.35 : 0.95, 0.006),
-                bBright ? FLinearColor(.42f, .67f, .70f) : FLinearColor(.30f, .55f, .60f));
+                bBright ? FLinearColor(.42f, .67f, .70f) : FLinearColor(.30f, .55f, .60f),
+                FRotator::ZeroRotator, false);
+            RiverStreaks.Add({ Streak, SX, SY, 3.05 });
         }
     }
 
@@ -353,17 +359,18 @@ void AReedClearing::BeginPlay()
             : FLinearColor(.82f, .68f, .28f);
         Part(this, RootComponent, TEXT("Cylinder"), FVector(PX, -3180.0, 1030.0),
             FVector(0.11, 0.11, 2.60), FLinearColor(.24f, .15f, .09f));
-        Part(this, RootComponent, TEXT("Cube"), FVector(PX, -3238.0, 1135.0),
+        UStaticMeshComponent* Banner = Part(this, RootComponent, TEXT("Cube"), FVector(PX, -3238.0, 1135.0),
             FVector(0.05, 1.15, 0.34), BannerColor, FRotator(-4.f, 0.f, 0.f));
+        Pennants.Add({ Banner, static_cast<float>(SideIdx * 1.7f) });
         Part(this, RootComponent, TEXT("Sphere"), FVector(PX, -3180.0, 1166.0),
             FVector(0.18, 0.18, 0.18), FLinearColor(.88f, .72f, .34f));
     }
 
     // Extended northern fjord water sheet beyond the cliff base (X in [-7000, 7000], Y in [-8200, -2800]).
     Part(this, RootComponent, TEXT("Cube"), FVector(0, -5500, 1.5),
-        FVector(140.0, 54.0, 0.03), FLinearColor(.10f, .29f, .38f));
+        FVector(140.0, 54.0, 0.03), FLinearColor(.10f, .29f, .38f), FRotator::ZeroRotator, false);
 
-    // Three thermals: stacked open pale mist rings ascending from Z = 250 to 2400.
+    // Three thermals: stacked open pale mist rings ascending from Z = 250 to 2400 (shadowless).
     struct FThermalVisual
     {
         double X;
@@ -380,11 +387,17 @@ void AReedClearing::BeginPlay()
         const FThermalVisual& Thermal = ThermalVisuals[TIdx];
         for (int32 Ring = 0; Ring < 6; ++Ring)
         {
-            const double Z = 250.0 + Ring * 430.0;
+            const double HeightOffset = Ring * 360.0;
             const double RingRadius = Thermal.Radius * (0.94 + Ring * 0.018);
             const FLinearColor MistColor = (Ring % 2 == 0)
                 ? FLinearColor(.78f, .92f, .97f)
                 : FLinearColor(.89f, .96f, .99f);
+            USceneComponent* RingPivot = NewObject<USceneComponent>(this);
+            RingPivot->SetupAttachment(RootComponent);
+            RingPivot->SetRelativeLocation(FVector(Thermal.X, Thermal.Y, 250.0 + HeightOffset));
+            RingPivot->RegisterComponent();
+            ThermalRings.Add({ RingPivot, Thermal.X, Thermal.Y, HeightOffset,
+                (Ring % 2 == 0) ? 18.f : -14.f });
             constexpr int32 Segments = 12;
             const double ArcScaleY = (2.0 * PI * RingRadius / Segments) * 0.72 / 100.0;
             for (int32 Seg = 0; Seg < Segments; ++Seg)
@@ -392,14 +405,13 @@ void AReedClearing::BeginPlay()
                 const float AngleDeg = Seg * (360.f / Segments) + Ring * 14.f;
                 const FRotator Rot(0.f, AngleDeg, 0.f);
                 const FVector Offset = Rot.Vector() * RingRadius;
-                Part(this, RootComponent, TEXT("Cube"),
-                    FVector(Thermal.X + Offset.X, Thermal.Y + Offset.Y, Z),
-                    FVector(0.16, ArcScaleY, 0.14), MistColor, Rot);
+                Part(this, RingPivot, TEXT("Cube"), Offset,
+                    FVector(0.16, ArcScaleY, 0.14), MistColor, Rot, false);
             }
         }
     }
 
-    // Ridge-lift band: subtle pale horizontal wind-ribbon strips along Y = -2550, Z = 750..1200.
+    // Ridge-lift band: subtle pale horizontal wind-ribbon strips along Y = -2550, Z = 750..1200 (shadowless).
     const double RibbonHeights[] = { 750.0, 960.0, 1180.0 };
     for (int32 Row = 0; Row < 3; ++Row)
     {
@@ -408,10 +420,13 @@ void AReedClearing::BeginPlay()
             const double RX = Col * 580.0 + (Row % 2 == 0 ? -90.0 : 90.0);
             const double RY = -2550.0 + ((Col + Row) % 2 == 0 ? -95.0 : 75.0);
             const double RZ = RibbonHeights[Row] + (Col % 2 == 0 ? 0.0 : 35.0);
-            Part(this, RootComponent, TEXT("Cube"), FVector(RX, RY, RZ),
+            const FVector BasePos(RX, RY, RZ);
+            const float BaseYaw = Col * 4.f;
+            UStaticMeshComponent* Ribbon = Part(this, RootComponent, TEXT("Cube"), BasePos,
                 FVector(3.2, 0.12, 0.08),
                 Row == 1 ? FLinearColor(.86f, .94f, .98f) : FLinearColor(.75f, .89f, .95f),
-                FRotator(0.f, Col * 4.f, 0.f));
+                FRotator(0.f, BaseYaw, 0.f), false);
+            WindRibbons.Add({ Ribbon, BasePos, static_cast<float>(Row * 1.1f + Col * 0.7f), BaseYaw });
         }
     }
 
@@ -458,9 +473,63 @@ void AReedClearing::BeginPlay()
         const float ScaleY = FjordSeeds.FRandRange(6.5f, 11.0f);
         Part(this, RootComponent, TEXT("Sphere"), CloudCenter,
             FVector(ScaleX, ScaleY, FjordSeeds.FRandRange(2.0f, 3.4f)),
-            FLinearColor(.91f, .93f, .95f));
+            FLinearColor(.91f, .93f, .95f), FRotator::ZeroRotator, false);
         Part(this, RootComponent, TEXT("Sphere"), CloudCenter + FVector(280.f, 140.f, 95.f),
             FVector(ScaleX * 0.62f, ScaleY * 0.68f, FjordSeeds.FRandRange(1.6f, 2.6f)),
-            FLinearColor(.95f, .96f, .97f));
+            FLinearColor(.95f, .96f, .97f), FRotator::ZeroRotator, false);
+    }
+}
+
+void AReedClearing::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender())
+    {
+        return;
+    }
+
+    VisualTime += DeltaSeconds;
+    constexpr double ThermalSpan = 2160.0;
+    for (FThermalRingAnim& Ring : ThermalRings)
+    {
+        if (USceneComponent* Pivot = Ring.Pivot.Get())
+        {
+            const double Z = 250.0 + FMath::Fmod(Ring.HeightOffset + VisualTime * 95.0, ThermalSpan);
+            const float Yaw = FMath::Fmod(static_cast<float>(VisualTime) * Ring.SpinDegPerSec, 360.f);
+            Pivot->SetRelativeLocation(FVector(Ring.BaseX, Ring.BaseY, Z));
+            Pivot->SetRelativeRotation(FRotator(0.f, Yaw, 0.f));
+        }
+    }
+
+    for (FWindRibbonAnim& Ribbon : WindRibbons)
+    {
+        if (UStaticMeshComponent* Mesh = Ribbon.Mesh.Get())
+        {
+            const float T = static_cast<float>(VisualTime) * 1.4f + Ribbon.Phase;
+            const FVector Offset(FMath::Sin(T) * 75.f, FMath::Cos(T * 0.7f) * 28.f, FMath::Sin(T * 1.3f) * 18.f);
+            Mesh->SetRelativeLocation(Ribbon.BasePos + Offset);
+            Mesh->SetRelativeRotation(FRotator(0.f, Ribbon.BaseYaw + FMath::Sin(T * 0.8f) * 4.f, 0.f));
+        }
+    }
+
+    for (FPennantAnim& Pennant : Pennants)
+    {
+        if (UStaticMeshComponent* Mesh = Pennant.Mesh.Get())
+        {
+            const float T = static_cast<float>(VisualTime) * 3.1f + Pennant.Phase;
+            Mesh->SetRelativeRotation(FRotator(-4.f, FMath::Sin(T) * 12.f, FMath::Sin(T * 1.7f) * 4.f));
+        }
+    }
+
+    const UWorld* World = GetWorld();
+    const double DriftSpeed = (World && IsSurgeActive(World->GetTimeSeconds())) ? 165.0 : 65.0;
+    for (FRiverStreakAnim& Streak : RiverStreaks)
+    {
+        if (UStaticMeshComponent* Mesh = Streak.Mesh.Get())
+        {
+            Streak.Y += DriftSpeed * DeltaSeconds;
+            if (Streak.Y > 1030.0) Streak.Y = -1030.0 + (Streak.Y - 1030.0);
+            Mesh->SetRelativeLocation(FVector(Streak.BaseX, Streak.Y, Streak.Z));
+        }
     }
 }

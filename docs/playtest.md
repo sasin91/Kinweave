@@ -23,11 +23,11 @@ For a return visit, run `KINWEAVE_DATA="/path/printed/earlier" tools/reedwake wo
 
 > Spend a few minutes here however you like. You can stop whenever you want.
 >
-> **Both players (separate windows):** Move with WASD. Look with the mouse. Space jumps (or Wingbeat in flight). E interacts (picks up the ball, gathers reeds/forage even while mounted, picks up or places a rush mat, or mounts a wyrm). X dismounts the wyrm. Left-click throws the ball. Right-click kicks a loose ball (or Gust Surge in flight). LeftShift also triggers Gust Surge. Tab opens the Character & Wyrm Pane. Esc releases the cursor.
+> **Both players (separate windows):** Move with WASD. Look with the mouse. Hold LeftShift to Sprint on foot (or tap for Gust Surge in flight). Space jumps (or Wingbeat in flight). E interacts (picks up the ball, gathers reeds/forage even while mounted, picks up or places a rush mat, or mounts a wyrm). X dismounts the wyrm. Left-click throws the ball. Right-click kicks a loose ball (or Gust Surge in flight). Tab opens the Character & Wyrm Pane. Esc closes the pane or opens the Game Menu.
 >
-> **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. RightShift jumps (or Wingbeat in flight). U interacts. M dismounts the wyrm. O throws. P kicks a loose ball. RCtrl triggers Gust Surge. Backspace opens the Character & Wyrm Pane.
+> **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. Hold RCtrl to Sprint on foot (or tap for Gust Surge in flight). RightShift jumps (or Wingbeat in flight). U interacts. M dismounts the wyrm. O throws. P kicks a loose ball. Backspace opens the Character & Wyrm Pane.
 >
-> **Gamepad (if used):** Left stick moves. Right stick looks. Y/Triangle jumps. A/Cross interacts. DPad Down dismounts. RB/RT throws. B/Circle/LB kicks a loose ball.
+> **Gamepad (if used):** Left stick moves (L3 toggles Sprint). Right stick looks. Y/Triangle jumps. A/Cross interacts. DPad Down dismounts. RB/RT throws. B/Circle/LB kicks a loose ball.
 >
 > Press **F1** at any time to toggle the top-left shortcut card and top-right activity tracker.
 

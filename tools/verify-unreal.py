@@ -591,6 +591,33 @@ def test_windriding():
             print("Reedwake windriding smoke test passed", flush=True)
 
 
+def test_locomotion_m6():
+    """Suite 9: ground sprint speed, jump/landing cycle and ReturnToClearing teleport."""
+    with tempfile.TemporaryDirectory() as directory:
+        world = Path(directory)
+        with Session(world) as session:
+            rust = session.backend(0, name="locomotion-m6-rust-0")
+            rust_port = read_rust_port(rust)
+            host, address = session.server(0, rust_port, name="locomotion-server-0")
+            runner = session.client(address, "locomotion-runner", "locomotion")
+            for marker in (
+                "ReedTest sprint-speed-ok",
+                "ReedTest jump-land-ok",
+                "ReedTest returned-to-clearing",
+            ):
+                wait_for(runner, marker, timeout=45)
+
+            assert_no_skipped_saves(host[1])
+            for peer in (runner, host):
+                stop(peer[0])
+
+            save = read_save(world)
+            assert save is None or save["revision"] == 0, (
+                f"Expected no durable Rust writes during locomotion_m6, got revision {None if save is None else save['revision']}"
+            )
+            print("Reedwake locomotion M6 smoke test passed", flush=True)
+
+
 def main():
     suites = {
         "persistence": test_persistence,
@@ -601,6 +628,7 @@ def main():
         "clearing_m3": test_clearing_m3,
         "current_m4": test_current_m4,
         "windriding": test_windriding,
+        "locomotion_m6": test_locomotion_m6,
     }
     requested = sys.argv[1:] or list(suites)
     unknown = [name for name in requested if name not in suites]
