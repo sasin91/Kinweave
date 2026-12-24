@@ -145,6 +145,8 @@ public:
     // Pose state for tests. A planted sole should not move over the ground.
     bool IsFootPlanted(bool bLeft) const { return bLeft ? bLeftPlanted : bRightPlanted; }
     FVector GetSoleLocation(bool bLeft) const;
+    // What every menu does, whichever window or machine shows it. The caller adds the character pane and HUD actions.
+    static struct FReedMenuCallbacks MakeMenuCallbacks(UWorld* World, TFunction<AReedPlayer*()> GetPlayer, TFunction<void()> CloseMenu);
     void SetDrawnOffset(const FVector& WorldOffset, const FQuat& Turn);
     float GetGaitCycles() const { return WalkPhase / UE_TWO_PI; }
     FReedVrykulAnimState GetVrykulAnimState() const;

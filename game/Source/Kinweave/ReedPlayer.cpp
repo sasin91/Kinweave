@@ -417,6 +417,30 @@ void AReedPlayer::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Super::EndPlay(EndPlayReason);
 }
 
+FReedMenuCallbacks AReedPlayer::MakeMenuCallbacks(UWorld* World, TFunction<AReedPlayer*()> GetPlayer, TFunction<void()> CloseMenu)
+{
+    FReedMenuCallbacks Callbacks;
+    Callbacks.OnResume = CloseMenu;
+    Callbacks.OnMouseSensitivityChanged = [GetPlayer](float Value)
+    {
+        if (AReedPlayer* Player = GetPlayer()) Player->SetMouseSensitivity(Value);
+    };
+    Callbacks.OnInvertLookYChanged = [GetPlayer](bool bInvert)
+    {
+        if (AReedPlayer* Player = GetPlayer()) Player->SetInvertLookY(bInvert);
+    };
+    Callbacks.OnReturnToClearing = [GetPlayer, CloseMenu]()
+    {
+        CloseMenu();
+        if (AReedPlayer* Player = GetPlayer()) Player->ReturnToClearing();
+    };
+    Callbacks.OnExitGame = [World]()
+    {
+        UKismetSystemLibrary::QuitGame(World, World->GetFirstPlayerController(), EQuitPreference::Quit, false);
+    };
+    return Callbacks;
+}
+
 void AReedPlayer::EnsureClientOverlay()
 {
     if (ClientOverlay.IsValid() || GetNetMode() != NM_Client || !IsLocallyControlled() ||
@@ -440,8 +464,8 @@ void AReedPlayer::EnsureClientOverlay()
         ClientOverlay = SNew(SReedControlsOverlay).PlayerSlot(Slot == 2 ? 2 : 1);
         ClientOverlay->SetChromeVisible(bClientOverlayVisible);
         ClientOverlay->SetCharacterPaneVisible(bClientCharacterPaneVisible);
-        FReedMenuCallbacks Callbacks;
-        Callbacks.OnResume = [this]() { SetClientGameMenuVisible(false); };
+        FReedMenuCallbacks Callbacks = MakeMenuCallbacks(GetWorld(),
+            [this]() { return this; }, [this]() { SetClientGameMenuVisible(false); });
         Callbacks.OnOpenCharacterPane = [this]()
         {
             SetClientGameMenuVisible(false);
@@ -452,17 +476,6 @@ void AReedPlayer::EnsureClientOverlay()
         {
             ToggleControlsOverlay();
             RefreshClientMenuOptions();
-        };
-        Callbacks.OnMouseSensitivityChanged = [this](float Value) { SetMouseSensitivity(Value); };
-        Callbacks.OnInvertLookYChanged = [this](bool bInvert) { SetInvertLookY(bInvert); };
-        Callbacks.OnReturnToClearing = [this]()
-        {
-            SetClientGameMenuVisible(false);
-            ReturnToClearing();
-        };
-        Callbacks.OnExitGame = [this]()
-        {
-            UKismetSystemLibrary::QuitGame(GetWorld(), GetController<APlayerController>(), EQuitPreference::Quit, false);
         };
         ClientOverlay->SetMenuCallbacks(Callbacks);
         RefreshClientMenuOptions();

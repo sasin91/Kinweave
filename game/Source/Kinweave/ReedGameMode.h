@@ -56,7 +56,7 @@ public:
 
 private:
     bool RouteSplitScreenKey(FInputKeyEventArgs& EventArgs);
-    void BindOverlayCallbacks(int32 Slot, const TSharedRef<SReedControlsOverlay>& Overlay);
+    struct FReedMenuCallbacks MakeMenuCallbacks(int32 Slot);
     void RefreshMenuOptions(int32 Slot);
     AReedPlayer* GetPlayerForSlot(int32 Slot) const;
     UPROPERTY()

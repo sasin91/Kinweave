@@ -173,7 +173,7 @@ void AReedGameMode::StartPlay()
                     if (ULocalPlayer* First = GI->GetLocalPlayerByIndex(0))
                     {
                         TSharedRef<SReedControlsOverlay> Overlay1 = SNew(SReedControlsOverlay).PlayerSlot(1);
-                        BindOverlayCallbacks(1, Overlay1);
+                        Overlay1->SetMenuCallbacks(MakeMenuCallbacks(1));
                         Viewport->AddViewportWidgetForPlayer(First, Overlay1, 10);
                         SlotOverlays[0] = Overlay1;
                         RefreshMenuOptions(1);
@@ -185,7 +185,7 @@ void AReedGameMode::StartPlay()
                     {
                         TSharedRef<SReedControlsOverlay> Overlay2 =
                             SNew(SReedControlsOverlay).PlayerSlot(2).bUseSplitScreenKeys(true);
-                        BindOverlayCallbacks(2, Overlay2);
+                        Overlay2->SetMenuCallbacks(MakeMenuCallbacks(2));
                         Viewport->AddViewportWidgetForPlayer(Second, Overlay2, 10);
                         SlotOverlays[1] = Overlay2;
                         RefreshMenuOptions(2);
@@ -193,39 +193,7 @@ void AReedGameMode::StartPlay()
                 }
                 if (GuestWindow)
                 {
-                    FReedMenuCallbacks GuestCallbacks;
-                    GuestCallbacks.OnResume = [this]() { SetGameMenuVisible(2, false); };
-                    GuestCallbacks.OnOpenCharacterPane = [this]()
-                    {
-                        SetGameMenuVisible(2, false);
-                        bCharacterPaneVisible[1] = true;
-                        if (GuestWindow) GuestWindow->SetCharacterPaneVisible(true);
-                    };
-                    GuestCallbacks.OnToggleHudChrome = [this]()
-                    {
-                        ToggleControlsOverlay();
-                        RefreshMenuOptions(1);
-                        RefreshMenuOptions(2);
-                    };
-                    GuestCallbacks.OnMouseSensitivityChanged = [this](float Value)
-                    {
-                        if (AReedPlayer* P = GetPlayerForSlot(2)) P->SetMouseSensitivity(Value);
-                    };
-                    GuestCallbacks.OnInvertLookYChanged = [this](bool bInvert)
-                    {
-                        if (AReedPlayer* P = GetPlayerForSlot(2)) P->SetInvertLookY(bInvert);
-                    };
-                    GuestCallbacks.OnReturnToClearing = [this]()
-                    {
-                        SetGameMenuVisible(2, false);
-                        if (AReedPlayer* P = GetPlayerForSlot(2)) P->ReturnToClearing();
-                    };
-                    GuestCallbacks.OnExitGame = [this]()
-                    {
-                        UKismetSystemLibrary::QuitGame(
-                            GetWorld(), GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
-                    };
-                    GuestWindow->SetMenuCallbacks(GuestCallbacks);
+                    GuestWindow->SetMenuCallbacks(MakeMenuCallbacks(2));
                     RefreshMenuOptions(2);
                 }
             }
@@ -358,10 +326,11 @@ void AReedGameMode::RefreshMenuOptions(int32 Slot)
     }
 }
 
-void AReedGameMode::BindOverlayCallbacks(int32 Slot, const TSharedRef<SReedControlsOverlay>& Overlay)
+FReedMenuCallbacks AReedGameMode::MakeMenuCallbacks(int32 Slot)
 {
-    FReedMenuCallbacks Callbacks;
-    Callbacks.OnResume = [this, Slot]() { SetGameMenuVisible(Slot, false); };
+    FReedMenuCallbacks Callbacks = AReedPlayer::MakeMenuCallbacks(GetWorld(),
+        [this, Slot]() { return GetPlayerForSlot(Slot); },
+        [this, Slot]() { SetGameMenuVisible(Slot, false); });
     Callbacks.OnOpenCharacterPane = [this, Slot]()
     {
         SetGameMenuVisible(Slot, false);
@@ -381,25 +350,7 @@ void AReedGameMode::BindOverlayCallbacks(int32 Slot, const TSharedRef<SReedContr
         RefreshMenuOptions(1);
         RefreshMenuOptions(2);
     };
-    Callbacks.OnMouseSensitivityChanged = [this, Slot](float Value)
-    {
-        if (AReedPlayer* P = GetPlayerForSlot(Slot)) P->SetMouseSensitivity(Value);
-    };
-    Callbacks.OnInvertLookYChanged = [this, Slot](bool bInvert)
-    {
-        if (AReedPlayer* P = GetPlayerForSlot(Slot)) P->SetInvertLookY(bInvert);
-    };
-    Callbacks.OnReturnToClearing = [this, Slot]()
-    {
-        SetGameMenuVisible(Slot, false);
-        if (AReedPlayer* P = GetPlayerForSlot(Slot)) P->ReturnToClearing();
-    };
-    Callbacks.OnExitGame = [this]()
-    {
-        UKismetSystemLibrary::QuitGame(
-            GetWorld(), GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
-    };
-    Overlay->SetMenuCallbacks(Callbacks);
+    return Callbacks;
 }
 
 bool AReedGameMode::IsGameMenuVisible(int32 Slot) const
