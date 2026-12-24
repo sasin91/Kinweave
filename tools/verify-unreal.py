@@ -574,6 +574,8 @@ def test_windriding():
                 "ReedTest wyrm-tailwind",
                 "ReedTest wyrm-thermal-lift",
                 "ReedTest wyrm-gust-surge",
+                "ReedTest wyrm-dash-quirk=aero-barrel-roll",
+                "ReedTest wyrm-auto-landed",
                 "ReedTest wyrm-dismounted",
             ):
                 wait_for(rider, marker, timeout=60)

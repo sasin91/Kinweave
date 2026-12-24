@@ -102,8 +102,14 @@ void AReedForage::Tick(float DeltaSeconds)
 bool AReedForage::TryGather(APawn* Pawn)
 {
     UWorld* World = GetWorld();
-    if (!HasAuthority() || !World || !bAvailable || !IsValid(Pawn) ||
-        FVector::Dist2D(Pawn->GetActorLocation(), GetActorLocation()) > 200.0)
+    if (!HasAuthority() || !World || !bAvailable || !IsValid(Pawn))
+    {
+        return false;
+    }
+
+    const FVector PawnLoc = Pawn->GetActorLocation();
+    const FVector ForageLoc = GetActorLocation();
+    if (FVector::Dist2D(PawnLoc, ForageLoc) > 260.0 || FMath::Abs(PawnLoc.Z - ForageLoc.Z) > 280.0)
     {
         return false;
     }

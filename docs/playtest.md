@@ -23,13 +23,13 @@ For a return visit, run `KINWEAVE_DATA="/path/printed/earlier" tools/reedwake wo
 
 > Spend a few minutes here however you like. You can stop whenever you want.
 >
-> **Both players (separate windows):** Move with WASD. Look with the mouse. Space jumps (or Wingbeat in flight). E picks up the ball (or gathers reeds). Left-click throws it. Right-click kicks a loose ball (or Gust Surge in flight). LeftShift also triggers Gust Surge. G mounts or dismounts the wyrm. F picks up or places a rush mat.
+> **Both players (separate windows):** Move with WASD. Look with the mouse. Space jumps (or Wingbeat in flight). E interacts (picks up the ball, gathers reeds/forage even while mounted, picks up or places a rush mat, or mounts a wyrm). X dismounts the wyrm. Left-click throws the ball. Right-click kicks a loose ball (or Gust Surge in flight). LeftShift also triggers Gust Surge. Tab opens the Character & Wyrm Pane. Esc releases the cursor.
 >
-> **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. RightShift jumps (or Wingbeat in flight). U picks up the ball (or gathers reeds). O throws it. P kicks a loose ball. H picks up or places a rush mat. N mounts or dismounts the wyrm. RCtrl triggers Gust Surge.
+> **Player 2 in `local --split` only:** Move with I/J/K/L. Look with the arrow keys. RightShift jumps (or Wingbeat in flight). U interacts. M dismounts the wyrm. O throws. P kicks a loose ball. RCtrl triggers Gust Surge. Backspace opens the Character & Wyrm Pane.
 >
-> **Gamepad (if used):** Left stick moves. Right stick looks. Y/Triangle jumps. A/Cross picks up the ball. RB/RT throws it. B/Circle/LB kicks a loose ball. X/Square picks up or places a rush mat (or gathers reeds).
+> **Gamepad (if used):** Left stick moves. Right stick looks. Y/Triangle jumps. A/Cross interacts. DPad Down dismounts. RB/RT throws. B/Circle/LB kicks a loose ball.
 >
-> Press **F1** at any time to toggle the shortcut overlay.
+> Press **F1** at any time to toggle the top-left shortcut card and top-right activity tracker.
 
 Let players talk. If someone gets stuck, give just enough help to continue and record the prompt. (With `local --gamepad-p2`, Player 1 keeps keyboard and mouse and Player 2 uses Gamepad 0.)
 
@@ -42,7 +42,7 @@ Let players talk. If someone gets stuck, give just enough help to continue and r
 5. Note whether players notice Pip's crouch before a tap and deliberately set up or step in to intercept a return—or steer away to protect the ball.
 6. Note whether players explore the eastern clay bank and shallow river, and whether they discover alternative uses for the woven rush mats (such as bridging slippery clay, catching rolling balls, or staging play across the bank).
 7. Note whether either player discovers `sense_current` along the shallow river—and whether they use the creature's warning, ford guidance or drifting reed forage highlight after learning it.
-8. Note whether players spot the open northern bank and woven pennants on the Launch Cliff, mount a wyrm (`G`), and discover the fjord's ridge-lift ribbons and ascending mist-ring thermals without prompting.
+8. Note whether players spot the open northern bank and woven pennants on the Launch Cliff, mount a wyrm (`E`), dismount (`X`), and discover the fjord's ridge-lift ribbons and ascending mist-ring thermals without prompting.
 
 Ask each player separately **“What did you think would happen on that last pass?”** and **“What would you try if you came back?”** Let them name what mattered.
 

@@ -96,8 +96,22 @@ public:
         return LayerId + 1;
     }
 
+    virtual TOptional<EMouseCursor::Type> GetCursor() const override
+    {
+        return bMouseCaptured ? EMouseCursor::None : EMouseCursor::Default;
+    }
+
     virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
     {
+        if (InKeyEvent.GetKey() == EKeys::Escape && !InKeyEvent.IsRepeat())
+        {
+            bMouseCaptured = false;
+            if (APlayerController* PC = GuestController.Get())
+            {
+                PC->FlushPressedKeys();
+            }
+            return FReply::Handled().ReleaseMouseCapture().ReleaseMouseLock();
+        }
         const EInputEvent Event = InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed;
         DispatchKey(InKeyEvent.GetKey(), Event, InKeyEvent.GetEventTimestamp());
         return FReply::Handled();
@@ -111,22 +125,33 @@ public:
 
     virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
     {
+        if (!bMouseCaptured)
+        {
+            bMouseCaptured = true;
+            return FReply::Handled()
+                .SetUserFocus(SharedThis(this), EFocusCause::Mouse)
+                .CaptureMouse(SharedThis(this))
+                .LockMouseToWidget(SharedThis(this))
+                .UseHighPrecisionMouseMovement(SharedThis(this));
+        }
         DispatchKey(MouseEvent.GetEffectingButton(), IE_Pressed, MouseEvent.GetEventTimestamp());
-        return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+        return FReply::Handled();
     }
 
     virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
     {
-        DispatchKey(MouseEvent.GetEffectingButton(), IE_Released, MouseEvent.GetEventTimestamp());
+        if (bMouseCaptured)
+        {
+            DispatchKey(MouseEvent.GetEffectingButton(), IE_Released, MouseEvent.GetEventTimestamp());
+        }
         return FReply::Handled();
     }
 
     virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
     {
-        if (APlayerController* PC = GuestController.Get())
+        if (bMouseCaptured)
         {
-            const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
-            if (HasKeyboardFocus() || (Window.IsValid() && FSlateApplication::Get().GetActiveTopLevelWindow() == Window))
+            if (APlayerController* PC = GuestController.Get())
             {
                 const FVector2D Delta = MouseEvent.GetCursorDelta();
                 if (!Delta.IsNearlyZero())
@@ -153,8 +178,19 @@ public:
         return FReply::Handled();
     }
 
+    virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override
+    {
+        bMouseCaptured = false;
+        if (APlayerController* PC = GuestController.Get())
+        {
+            PC->FlushPressedKeys();
+        }
+        SLeafWidget::OnMouseCaptureLost(CaptureLostEvent);
+    }
+
     virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override
     {
+        bMouseCaptured = false;
         if (APlayerController* PC = GuestController.Get())
         {
             PC->FlushPressedKeys();
@@ -193,6 +229,14 @@ private:
             }
             return;
         }
+        if (Key == EKeys::Tab && Event == IE_Pressed)
+        {
+            if (AReedGameMode* Mode = GameMode.Get())
+            {
+                Mode->ToggleCharacterPane(2);
+            }
+            return;
+        }
         if (APlayerController* PC = GuestController.Get())
         {
             FViewport* Viewport = nullptr;
@@ -209,6 +253,7 @@ private:
     TWeakObjectPtr<AReedGameMode> GameMode;
     mutable FSlateBrush Brush;
     mutable FIntPoint LastSize;
+    bool bMouseCaptured = false;
 };
 }
 
@@ -280,7 +325,23 @@ void UReedGuestWindow::SetOverlayVisible(bool bVisible)
 {
     if (OverlayWidget.IsValid())
     {
-        OverlayWidget->SetVisibility(bVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+        OverlayWidget->SetChromeVisible(bVisible);
+    }
+}
+
+void UReedGuestWindow::SetCharacterPaneVisible(bool bVisible)
+{
+    if (OverlayWidget.IsValid())
+    {
+        OverlayWidget->SetCharacterPaneVisible(bVisible);
+    }
+}
+
+void UReedGuestWindow::UpdateHud(const FReedHudState& State)
+{
+    if (OverlayWidget.IsValid())
+    {
+        OverlayWidget->UpdateHud(State);
     }
 }
 

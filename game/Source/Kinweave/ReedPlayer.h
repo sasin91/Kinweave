@@ -14,11 +14,13 @@ class UStaticMeshComponent;
 UENUM()
 enum class EReedIntent : uint8
 {
+    Interact,
     Retrieve,
     Throw,
     Kick,
     Mat,
-    Mount
+    Mount,
+    Dismount
 };
 
 UENUM()
@@ -46,6 +48,9 @@ public:
     float FlightSpeed = 0.f;
 
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
+    float FlightPitch = 0.f;
+
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
     float Vigor = 3.f;
 
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
@@ -57,8 +62,14 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
     float WingbeatVisualTimer = 0.f;
 
+    UPROPERTY(Replicated, BlueprintReadOnly, Category = "Windriding")
+    float DashQuirkTimer = 0.f;
+
     void AssignSlot(int32 InSlot);
     virtual void UnPossessed() override;
+
+    UFUNCTION(BlueprintCallable, Category = "Reedwake")
+    void Interact();
 
     UFUNCTION(BlueprintCallable, Category = "Reedwake")
     void Retrieve();
@@ -74,6 +85,9 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Windriding")
     void ToggleMount();
+
+    UFUNCTION(BlueprintCallable, Category = "Windriding")
+    void Dismount();
 
     UFUNCTION(BlueprintCallable, Category = "Windriding")
     void Wingbeat();
@@ -110,7 +124,8 @@ private:
 
     void ApplyFlightAction(EReedFlightAction Action);
     void DismountWyrm();
-    void UpdateFlightOverlay();
+    void UpdateFlightOverlay(float DeltaSeconds);
+    void UpdateRiderPosture(float DeltaSeconds);
     void JumpOrWingbeatPressed();
     void JumpOrWingbeatReleased();
     void KickOrGustSurge();
@@ -123,21 +138,62 @@ private:
     TObjectPtr<UCameraComponent> ViewCamera;
 
     UPROPERTY()
+    TObjectPtr<USceneComponent> RiderBody;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> LeftArm;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> RightArm;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> LeftLeg;
+
+    UPROPERTY()
+    TObjectPtr<USceneComponent> RightLeg;
+
+    UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Tunic;
 
     void LookUp(float Value);
     bool IsSplitScreenGuest() const;
     void EnsureClientOverlay();
     void ToggleControlsOverlay();
+    void ToggleCharacterPane();
+    void ReleaseMouseCursor();
     TSharedPtr<SReedControlsOverlay> ClientOverlay;
     bool bClientOverlayVisible = true;
+    bool bClientCharacterPaneVisible = false;
     double NextPlayAt = 0;
     float LastAimYaw = 0.f;
     bool bHasLastAimYaw = false;
+    float WalkPhase = 0.f;
+    float CurrentRiderPitch = 0.f;
+    float CurrentRiderRoll = 0.f;
+    float CurrentLeftArmPitch = 0.f;
+    float CurrentRightArmPitch = 0.f;
+    float CurrentArmYaw = 0.f;
+    float CurrentLeftLegPitch = 0.f;
+    float CurrentRightLegPitch = 0.f;
+    float CurrentLegRoll = 0.f;
+    bool bDiscoveredPlay = false;
+    bool bDiscoveredMatOnClay = false;
+    bool bDiscoveredTailwind = false;
+    bool bDiscoveredThermal = false;
+    float HudUpdateCooldown = 0.f;
     bool bHasFlightOverlayState = false;
     bool bLastOverlayMounted = false;
     int32 LastOverlayVigor = -1;
     bool bLastOverlayTailwind = false;
+    bool bLastOverlayDashActive = false;
+    bool bLastOverlayHasWyrm = false;
+    FString LastOverlayWyrmName;
+    int32 LastOverlaySpeed = -1;
+    bool bLastOverlayPlay = false;
+    bool bLastOverlayMat = false;
+    bool bLastOverlaySense = false;
+    bool bLastOverlayTailDisc = false;
+    bool bLastOverlayThermal = false;
 #if WITH_EDITOR
     enum class ESmokePhase : uint8
     {
@@ -172,6 +228,7 @@ private:
         WindDive,
         WindThermal,
         WindSurge,
+        WindAutoLand,
         WindDismount,
         Done
     };

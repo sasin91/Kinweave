@@ -33,13 +33,32 @@ Windriding uses a clean-room momentum energy loop rather than hovering or holdin
 
 Separate windows (`local`, `host`, `join`, `offline`) keep identical camera-steered bindings:
 
-| Action | Separate windows (`local`, `host`, `join`, `offline`) | `local --split` (Player 2) |
-| --- | --- | --- |
-| Mount / dismount `AReedWyrm` | `G` | `N` |
-| Steer pitch / bank | Mouse look | Arrow keys |
-| Launch / `Wingbeat` climb | `Space` | `RightShift` |
-| `Gust Surge` (spend vigor forward) | `LeftShift` or right-click | `RCtrl` |
-| Toggle controls overlay | `F1` | `F1` |
+| Action | Separate windows (`local`, `host`, `join`, `offline`) | `local --split` (Player 2) | Gamepad |
+| --- | --- | --- | --- |
+| Interact (retrieve / forage / mat / mount `AReedWyrm`) | `E` | `U` | `A` / Cross |
+| Dismount `AReedWyrm` | `X` | `M` | `DPad Down` |
+| Steer pitch / bank | Mouse look | Arrow keys | Right stick |
+| Launch / `Wingbeat` climb | `Space` | `RightShift` | `Y` / Triangle |
+| `Gust Surge` (spend vigor forward) | `LeftShift` or right-click | `RCtrl` | `RB` / `RT` / `B` / `LB` |
+| Toggle Character & Wyrm Pane | `Tab` | `Backspace` | — |
+| Release cursor | `Esc` | `Esc` | — |
+| Toggle controls card & activity tracker | `F1` | `F1` | — |
+
+Keeping **Dismount** on its own key (`X` / `M` / `DPad Down`) leaves **Interact** (`E` / `U` / `A`) free while mounted so riders can swoop low over available `AReedForage` (260 cm 2D, `|ΔZ| <= 280 cm`) and gather reeds or berries without leaving the saddle. Idle airborne flight glides gently downward (`-95` to `-360 cm/s`) and flares cleanly to perched on touchdown (`FlightSpeed = 0`).
+
+## Milestone 5.5 — Articulated flight rig, wyrm profiles & frosted-glass HUD
+
+Milestone 5.5 builds on the procedural Windriding slice with clearer motion, distinct mount character and a quieter WoW-inspired HUD:
+
+- **Articulated rider & 2-segment wyrm flight rig.** Riders lean dynamically into flight banks and surges while each `AReedWyrm` drives an articulated two-segment wing and tail rig for readable climbs, dives and banked arcs.
+- **Wyrm profiles, stats, traits & dash quirks.** Each wyrm carries a named profile with four stats (`Speed`, `Lift`, `Agility`, `Vigor`, scored `1–10`), a flight trait and a signature `Gust Surge` dash quirk:
+  - **Sora** — performs an **Aero Barrel Roll** quirk (helical roll, `R = 60 cm`, `0.65 s`) during `Gust Surge` (logged by the test harness as `wyrm-dash-quirk=aero-barrel-roll`).
+  - **Brine** — performs a **Snap Aileron Roll** quirk during `Gust Surge` (`wyrm-dash-quirk=barrel-roll`).
+- **Minimalist frosted-glass skeuomorphic HUD (`SReedControlsOverlay`).** Uses `SBackgroundBlur` (`BlurStrength = 6.0`), hairline specular rims, a `2 px` top glass sheen and persistent member `FSlateRoundedBoxBrush` instances across four hit-test-invisible regions:
+  1. **Top-Left (`ControlsChrome`)** — compact shortcut legend (`Tab Wyrm Card · F1 Hide`, split-screen P2 keys only under `local --split`).
+  2. **Top-Right (`TrackerChrome`)** — vanilla WoW-style `REEDWAKE` 5-item activity checklist (*Play with companion*, *Lay a rush mat on wet clay*, *Read the river current*, *Catch Tailwind on a wyrm*, *Ride a valley thermal*). Both top corners toggle together with `F1`.
+  3. **Left / Center-Left (`CharacterPane`, `Tab` / `Backspace` toggle)** — `330 px` Character & Wyrm Pane showing the rider/companion header, learned `Current Sense` badge, wyrm name & trait pill, four glass stat meters (`Speed`, `Lift`, `Agility`, `Vigor`), flight ability keycaps and a quirk pill that lights up during active dashes.
+  4. **Bottom-Center (`FlightBar`, mounted only)** — three luminous glass vigor orbs, a slim airspeed gauge (`520–2400 cm/s`) with a glowing `TAILWIND` badge and compact ability keycaps.
 
 ## World geometry and wind field (`AReedClearing::WindAt`)
 
@@ -83,7 +102,7 @@ Dismounting mid-air or disconnecting safely releases the rider and settles `ARee
 
 ## Verification
 
-Suite 8 (`windriding`) in `tools/verify-unreal.py` launches a fresh Rust world, an Unreal server at revision `0` and one client (`-ReedTest=windriding`). It waits for `wyrm-mounted`, `wyrm-launched`, `wyrm-tailwind`, `wyrm-thermal-lift`, `wyrm-gust-surge` and `wyrm-dismounted`, asserts zero `"Skipped unsaved observation"` lines and asserts `reedwake-v1.json` does not exist or stays at revision `0`.
+Suite 8 (`windriding`) in `tools/verify-unreal.py` launches a fresh Rust world, an Unreal server at revision `0` and one client (`-ReedTest=windriding`). It waits for `wyrm-mounted`, `wyrm-launched`, `wyrm-tailwind`, `wyrm-thermal-lift`, `wyrm-gust-surge`, `wyrm-dash-quirk=aero-barrel-roll`, `wyrm-auto-landed` and `wyrm-dismounted` (exercising the dedicated `Dismount()` action), asserts zero `"Skipped unsaved observation"` lines and asserts `reedwake-v1.json` does not exist or stays at revision `0`.
 
 ## Future sky memory (`read_wind`)
 

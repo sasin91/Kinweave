@@ -11,16 +11,24 @@ Kinweave builds outward from one testable cooperative loop: keep the Unreal serv
 | **Milestone 3 — Dual windows, riverbank & rush mats** | `639de50` | Default two-window local multiplayer (`-KinweaveDualWindow`), wet clay bank, movable woven rush mats overriding clay in `AReedClearing::SurfaceAt`, shallow river drift and the `dual` and `clearing_m3` suites. |
 | **Milestone 4 — Controls overlay & river current sense** | `faa72e5` | Toggleable `F1` shortcut overlay, jump, unified separate-window keybinds, ford crossing, drifting river forage (`AReedForage`), periodic surge warning and durable `sense_current` memory (`current_m4`). |
 
-## Milestone 5 — Windriding vertical slice (in progress)
+## Milestone 5 — Windriding vertical slice (completed)
 
 Milestone 4 explored **water** (`sense_current`). Milestone 5 tests **wind** with a clean-room momentum-flight vertical slice before committing to rigged art assets ([Windriding design](dragonriding.md)).
-
-Locked-in owner decisions:
 
 - **Separate flight companion (`AReedWyrm`).** Pip and Moss stay ground companions in the clearing.
 - **Expanded northern cliff & fjord loop.** Open the northern bank (`Side 18`) into a walkable Launch Ramp, Launch Cliff Plateau (`Z = 900`), extended northern fjord basin, ridge-lift band and three ascending thermals queried through `AReedClearing::WindAt`.
 - **Camera-steered Windriding mechanics.** Momentum dive/climb/bank, `Wingbeat` (`Space`), `Gust Surge` (`LeftShift` / right-click), `Tailwind` high-speed regen and safe mid-air dismount—kept unified across separate windows (`local`, `host`, `join`, `offline`), with zero flight physics traffic over the Rust WebSocket.
-- **Headless verification.** Add the `windriding` suite in `tools/verify-unreal.py` covering mount, launch, tailwind, thermal lift, gust surge, safe dismount, zero skipped saves and zero spurious Rust revisions.
+- **Headless verification.** Added the `windriding` suite in `tools/verify-unreal.py` covering mount, launch, tailwind, thermal lift, gust surge, safe dismount, zero skipped saves and zero spurious Rust revisions.
+
+## Milestone 5.5 — Articulated flight rig, wyrm profiles & frosted-glass HUD (completed)
+
+Refines Windriding feel and clarity before the full art pass:
+
+- **Articulated rider & 2-segment wyrm flight rig.** Dynamic rider lean (seated cleanly on top of the saddle) and articulated 2-segment wyrm wings/tail responding to climbs, dives, banks and dashes.
+- **Wyrm profiles, stats, traits & dash quirks.** Introduces **Sora** (**Aero Barrel Roll**) and **Brine** (**Snap Aileron Roll**) with distinct `Speed`, `Lift`, `Agility` and `Vigor` stats (`1–10`), flight traits and active surge quirks.
+- **Unified Interact, dedicated Dismount & flight feel.** Consolidates interact onto `E` (`U` in `local --split`, `A`/Cross on gamepad) so riding stays free to gather forage mid-flight, adds dedicated `X` Dismount (`M` in `local --split`, `DPad Down` on gamepad), locks the cursor in windowed mode (`Esc` releases), and adds natural gravity sink with smooth auto-landing on touchdown.
+- **Frosted-glass WoW-inspired HUD (`SReedControlsOverlay`).** Replaces the plain text card with four hit-test-invisible frosted-glass regions: top-left shortcut card, top-right `REEDWAKE` 5-item activity tracker (`F1` toggles both), `Tab`-toggled Character & Wyrm Pane (`Backspace` for split-screen P2) and a mounted-only bottom flight bar with 3 glass vigor orbs and a Tailwind airspeed gauge.
+- **Verification.** Suite `windriding` in `tools/verify-unreal.py` **passed** (`wyrm-mounted`, `wyrm-launched`, `wyrm-tailwind`, `wyrm-thermal-lift`, `wyrm-gust-surge`, `wyrm-dash-quirk=aero-barrel-roll`, `wyrm-auto-landed`, `wyrm-dismounted`).
 
 ## Milestone 6 — Locomotion & visual pass (planned)
 

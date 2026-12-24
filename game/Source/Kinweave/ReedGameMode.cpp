@@ -5,6 +5,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameMapsSettings.h"
@@ -34,9 +35,8 @@ namespace
 bool IsPlayerTwoKey(const FKey& Key)
 {
     return Key == EKeys::I || Key == EKeys::J || Key == EKeys::K || Key == EKeys::L ||
-           Key == EKeys::U || Key == EKeys::O || Key == EKeys::P || Key == EKeys::H ||
-           Key == EKeys::N || Key == EKeys::RightControl ||
-           Key == EKeys::RightShift ||
+           Key == EKeys::U || Key == EKeys::O || Key == EKeys::P || Key == EKeys::M ||
+           Key == EKeys::RightControl || Key == EKeys::RightShift ||
            Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right;
 }
 }
@@ -136,6 +136,14 @@ void AReedGameMode::StartPlay()
     {
         if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
         {
+            Viewport->SetMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+            Viewport->SetMouseLockMode(EMouseLockMode::LockOnCapture);
+            Viewport->SetHideCursorDuringCapture(true);
+            if (APlayerController* FirstPC = GetWorld()->GetFirstPlayerController())
+            {
+                FirstPC->SetShowMouseCursor(false);
+                FirstPC->SetInputMode(FInputModeGameOnly());
+            }
             Viewport->OnOverrideInputKey().BindUObject(this, &AReedGameMode::RouteSplitScreenKey);
             if (UGameInstance* GI = GetGameInstance())
             {
@@ -190,17 +198,44 @@ void AReedGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AReedGameMode::ToggleControlsOverlay()
 {
     bOverlayVisible = !bOverlayVisible;
-    const EVisibility Visibility = bOverlayVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
     for (const TSharedPtr<SReedControlsOverlay>& Widget : SlotOverlays)
     {
         if (Widget.IsValid())
         {
-            Widget->SetVisibility(Visibility);
+            Widget->SetChromeVisible(bOverlayVisible);
         }
     }
     if (GuestWindow)
     {
         GuestWindow->SetOverlayVisible(bOverlayVisible);
+    }
+}
+
+void AReedGameMode::ToggleCharacterPane(int32 Slot)
+{
+    if (Slot < 1 || Slot > 2) return;
+    bCharacterPaneVisible[Slot - 1] = !bCharacterPaneVisible[Slot - 1];
+    const bool bVisible = bCharacterPaneVisible[Slot - 1];
+    if (TSharedPtr<SReedControlsOverlay>& Overlay = SlotOverlays[Slot - 1]; Overlay.IsValid())
+    {
+        Overlay->SetCharacterPaneVisible(bVisible);
+    }
+    else if (Slot == 2 && GuestWindow)
+    {
+        GuestWindow->SetCharacterPaneVisible(bVisible);
+    }
+}
+
+void AReedGameMode::UpdateHud(int32 Slot, const FReedHudState& State)
+{
+    if (Slot < 1 || Slot > 2) return;
+    if (TSharedPtr<SReedControlsOverlay>& Overlay = SlotOverlays[Slot - 1]; Overlay.IsValid())
+    {
+        Overlay->UpdateHud(State);
+    }
+    else if (Slot == 2 && GuestWindow)
+    {
+        GuestWindow->UpdateHud(State);
     }
 }
 
@@ -231,9 +266,43 @@ void AReedGameMode::SyncCreatureMemories()
 
 bool AReedGameMode::RouteSplitScreenKey(FInputKeyEventArgs& EventArgs)
 {
+    if (EventArgs.Key == EKeys::Escape && EventArgs.Event == IE_Pressed)
+    {
+        if (FSlateApplication::IsInitialized())
+        {
+            FSlateApplication& Slate = FSlateApplication::Get();
+            Slate.ReleaseAllPointerCapture();
+            if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+            {
+                if (TSharedPtr<SWindow> Win = Viewport->GetWindow(); Win.IsValid())
+                {
+                    if (TSharedPtr<GenericApplication> App = Slate.GetPlatformApplication(); App.IsValid())
+                    {
+                        App->SetHighPrecisionMouseMode(false, Win->GetNativeWindow());
+                    }
+                }
+            }
+        }
+        if (APlayerController* FirstPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+        {
+            FirstPC->SetShowMouseCursor(true);
+            FirstPC->FlushPressedKeys();
+        }
+        return true;
+    }
     if (EventArgs.Key == EKeys::F1 && EventArgs.Event == IE_Pressed)
     {
         ToggleControlsOverlay();
+        return true;
+    }
+    if (EventArgs.Key == EKeys::Tab && EventArgs.Event == IE_Pressed)
+    {
+        ToggleCharacterPane(1);
+        return true;
+    }
+    if (bSplitScreenMode && EventArgs.Key == EKeys::BackSpace && EventArgs.Event == IE_Pressed)
+    {
+        ToggleCharacterPane(2);
         return true;
     }
     if (bSplitScreenMode && IsPlayerTwoKey(EventArgs.Key))
@@ -309,6 +378,7 @@ void AReedGameMode::Logout(AController* Player)
     }
     if (Player == Seats[1].Get() && GuestWindow)
     {
+        bCharacterPaneVisible[1] = false;
         GuestWindow->Close();
         GuestWindow = nullptr;
     }

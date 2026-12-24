@@ -13,6 +13,7 @@ class SReedControlsOverlay;
 class UReedBridge;
 class UReedGuestWindow;
 struct FInputKeyEventArgs;
+struct FReedHudState;
 
 UCLASS()
 class KINWEAVE_API AReedGameMode : public AGameModeBase
@@ -33,6 +34,8 @@ public:
     void OnPlay(int32 Slot, const FString& Action, AReedBall* PlayedBall);
     void SyncCreatureMemories();
     void ToggleControlsOverlay();
+    void ToggleCharacterPane(int32 Slot);
+    void UpdateHud(int32 Slot, const FReedHudState& State);
     void UpdateFlightOverlay(int32 Slot, bool bMounted, float Vigor, bool bTailwind);
 
 private:
@@ -64,5 +67,6 @@ private:
     TWeakObjectPtr<AController> Seats[2];
     TSharedPtr<SReedControlsOverlay> SlotOverlays[2];
     bool bOverlayVisible = true;
+    bool bCharacterPaneVisible[2] = { false, false };
     bool bSplitScreenMode = false;
 };
