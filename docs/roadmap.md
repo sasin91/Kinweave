@@ -50,7 +50,12 @@ The first [camp story](game-design.md#the-first-basket) connects river gathering
 
 **Next design decision.** Watch a pair and a solo visitor with the [playtest guide](playtest.md). Do they notice the blue pennant, understand whose reed it is and try another shot after the last box is checked? If they walk away confused, improve the creature or basket cue before adding another quest.
 
-**Proposed follow-up · Where the Seeds Went.** A seed catches in a wyrm's scales. Follow the wind from the basket to the ridge, then look back for a sheltered patch where a seed could take root. Let a walker find it from the ramp too. Try one persistent change, a patch of gold rushes that bends before an updraft. Test whether a returning player uses it to read the wind. Keep this a proposal until the first story earns a sequel.
+## Next story · [The Third Share](first-hunt.md) (draft)
+
+1. **The Borrowed Hammer.** Follow the seeds to Sora or Brine. Give back the wyrm’s hammer and ride the wind it chooses. Test whether the invitation at the cliff feels different from an ordinary ride.
+2. **Two Knocks on the Water.** Lead a silverfin from the saddle, throw ahead of its wake and fly the wyrm through the catch. Bring it to camp. Test a solo pass, a miss and a catch set up by another rider.
+
+Start with one visible wake and a practice throw. Keep steering in the rider’s hands. As in a TrinityCore map update, Unreal resolves the moving target, splash and catch together. Rust would only need the lasting invitation and homecoming. Settle rider identity across reconnects before persisting a friendship.
 
 ## Longer-term directions
 

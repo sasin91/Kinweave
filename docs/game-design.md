@@ -36,6 +36,8 @@ Camp leaves one strand unfinished for a visitor. A blue pennant marks the basket
 
 All three checkboxes stay visible in order under the F1 tracker, separate from its five activities. The next step is gold. Either player can finish the story for both. The basket stays open for more shots and every goal scatters seeds. Only the first checks off the quest. There is no extra bond for scoring. Ordinary play can still teach a creature something new.
 
+The proposed follow-up, [The Third Share](first-hunt.md), follows the golden seeds to Sora and Brine. A wyrm offers a hunting hammer. The first catch reveals why camp leaves a gap in the weave.
+
 ## What needs testing
 
 Moss is the first example of a shared experience changing future behaviour. There are two ways to miss it. Moss can inspect on the very first pickup, and after inspection both creatures chase. A player may only see a slower Pip. In the [first playtest](playtest.md), watch for a player changing a throw because of what they think a creature wants.
