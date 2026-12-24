@@ -8,6 +8,8 @@ class AReedBall;
 class AReedBasket;
 class AReedCreature;
 class AReedForage;
+class AReedInstrument;
+class AReedJam;
 class AReedMat;
 class AReedPlayer;
 class AReedWyrm;
@@ -67,6 +69,12 @@ private:
 
     UPROPERTY()
     TObjectPtr<AReedMat> Mats[2];
+
+    UPROPERTY()
+    TObjectPtr<AReedJam> Jam;
+
+    UPROPERTY()
+    TObjectPtr<AReedInstrument> Instruments[2];
 
     UPROPERTY()
     TObjectPtr<AReedForage> Forages[2];

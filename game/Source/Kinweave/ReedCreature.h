@@ -5,6 +5,10 @@
 #include "ReedCreature.generated.h"
 
 class AReedForage;
+class AReedJam;
+class AReedPlayer;
+class UAudioComponent;
+class USoundWave;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -57,6 +61,19 @@ private:
     void Move(float DeltaSeconds);
     void Pose(float DeltaSeconds);
 
+    // Camp behaviour while nothing else holds the companion's attention. False leaves Move unchanged.
+    bool MoveWithMusic(float DeltaSeconds);
+    bool Invite(AReedJam* Jam, AReedPlayer* Friend, float DeltaSeconds);
+    bool SettleNear(const AReedPlayer* Friend, float DeltaSeconds);
+    bool StepTo(const FVector& Goal, float Speed, float DeltaSeconds);
+    void FaceToward(const FVector& Point, float DeltaSeconds);
+    void SetMusicReaction(const TCHAR* NewReaction, AActor* NewTarget = nullptr);
+    bool IsMusical() const;
+    void WhistlePending();
+
+    UFUNCTION(NetMulticast, Reliable)
+    void Whistle(const TArray<uint8>& Degrees, const TArray<uint8>& Delays);
+
     UPROPERTY()
     TObjectPtr<USceneComponent> Body;
 
@@ -104,4 +121,26 @@ private:
     float Phase = 0.f;
     float AnimClock = 0.f;
     bool bTappedThisChase = false;
+
+    UPROPERTY()
+    TArray<TObjectPtr<USoundWave>> WhistleSounds;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UAudioComponent>> WhistleVoices;
+
+    struct FWhistleNote
+    {
+        double At = 0;
+        uint8 Degree = 0;
+    };
+    TArray<FWhistleNote> WhistleNotes;
+    double WhistleStartedAt = 0;
+    int32 WhistleVoice = 0;
+    bool bSettled = false;
+    bool bHasSettleSpot = false;
+    FVector SettleSpot = FVector::ZeroVector;
+    bool bInviting = false;
+    double InviteEndsAt = 0;
+    double NextInviteAt = 0;
+    bool bWasDrumming = false;
 };

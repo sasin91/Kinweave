@@ -10,6 +10,7 @@
 #include "ReedBall.h"
 #include "ReedClearing.h"
 #include "ReedCreature.h"
+#include "ReedInstrument.h"
 #include "ReedMat.h"
 #include "ReedWyrm.h"
 
@@ -220,6 +221,35 @@ void AReedPlayer::UpdateRiderPosture(float DeltaSeconds)
             TargetRightElbow = 44.f;
             TargetRightArmYaw = 10.f;
             TargetLeftArmPitch *= 0.6f;
+        }
+        else if (const AReedInstrument* Instrument = GetHeldInstrument())
+        {
+            TargetChestYaw *= 0.25f;
+            if (Instrument->GetKind() == EReedInstrumentKind::Flute)
+            {
+                // Hands stacked along the reed, the left nearer the mouth.
+                const float Breath = Instrument->IsSounding() ? FMath::Sin(TimeSec * 3.1f) * 3.f : 0.f;
+                TargetHeadYaw = 0.f;
+                TargetChestPitch = Breath;
+                TargetLeftArmPitch = 55.f;
+                TargetLeftElbow = 85.f;
+                TargetLeftArmYaw = 48.f;
+                TargetRightArmPitch = 50.f + Breath;
+                TargetRightElbow = 60.f;
+                TargetRightArmYaw = -37.f;
+            }
+            else
+            {
+                // Left hand grips the hoop. The right falls to the middle or out to the rim.
+                const float Strike = Instrument->GetStrike();
+                TargetLeftArmPitch = 48.f;
+                TargetLeftElbow = 46.f;
+                TargetLeftArmYaw = 5.f;
+                TargetRightArmPitch = 60.f - 10.f * Strike;
+                TargetRightElbow = 70.f - 34.f * Strike;
+                TargetRightArmYaw = Instrument->WasLastNoteHigh() ? -14.f : -32.f;
+                TargetChestPitch -= 4.f * Strike;
+            }
         }
 
         if (ActionAlpha > 0.f)

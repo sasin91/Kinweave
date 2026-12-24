@@ -2,14 +2,32 @@
 #include "ReedBall.h"
 #include "ReedClearing.h"
 #include "ReedForage.h"
+#include "ReedInstrument.h"
+#include "ReedJam.h"
 #include "ReedPlayer.h"
 #include "ReedShapes.h"
+#include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundWave.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+    constexpr float SettleMorale = 0.5f;
+    constexpr float UnsettleMorale = 0.35f;
+    constexpr float InviteMorale = 0.7f;
+    constexpr double FirstInvite = 8.0;
+    constexpr float InviteBow = 2.8f;
+    constexpr float CampTrot = 270.f;
+    // Between the fire and the basket, looking back at the players.
+    const FVector PipDrumOffset(132, 18, 0);
+    const int32 WhistleRoots[] = { 17, 29 };
+}
 
 AReedCreature::AReedCreature()
 {
@@ -19,6 +37,24 @@ AReedCreature::AReedCreature()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
     Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
     Body->SetupAttachment(GetRootComponent());
+
+    static ConstructorHelpers::FObjectFinder<USoundWave> D5(TEXT("/Game/Audio/SW_MossWhistleD5.SW_MossWhistleD5"));
+    static ConstructorHelpers::FObjectFinder<USoundWave> D6(TEXT("/Game/Audio/SW_MossWhistleD6.SW_MossWhistleD6"));
+    WhistleSounds = { D5.Object, D6.Object };
+    FSoundAttenuationSettings Range;
+    Range.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+    Range.dBAttenuationAtMax = -42.f;
+    Range.AttenuationShapeExtents.X = 350.f;
+    Range.FalloffDistance = 5500.f;
+    for (const TCHAR* Name : { TEXT("Whistle0"), TEXT("Whistle1") })
+    {
+        UAudioComponent* Part = CreateDefaultSubobject<UAudioComponent>(Name);
+        Part->SetupAttachment(GetRootComponent());
+        Part->SetRelativeLocation(FVector(35, 0, 40));
+        Part->bAutoActivate = false;
+        Part->SetAttenuationOverrides(Range);
+        WhistleVoices.Add(Part);
+    }
 }
 
 void AReedCreature::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -74,6 +110,7 @@ FString AReedCreature::React(const FString& Action, AActor* Ball, bool bHasInspe
 
     CrouchRemaining = 0.f;
     bTappedThisChase = false;
+    bInviting = false;
     ReturnTarget = InReturnTarget;
     ClearSpottedForage();
 
@@ -120,6 +157,13 @@ void AReedCreature::Tick(float DeltaSeconds)
     if (!Slot) return;
     if (HasAuthority()) Move(DeltaSeconds);
     if (!Plumes.IsEmpty()) Pose(DeltaSeconds);
+    WhistlePending();
+    const bool bDrumming = Reaction == TEXT("drum");
+#if WITH_EDITOR
+    if (bDrumming && !bWasDrumming && GetNetMode() != NM_DedicatedServer)
+        UE_LOG(LogTemp, Display, TEXT("ReedTest pip-drum"));
+#endif
+    bWasDrumming = bDrumming;
 }
 
 void AReedCreature::Move(float DeltaSeconds)
@@ -194,7 +238,7 @@ void AReedCreature::Move(float DeltaSeconds)
     if (Remaining > 0.f) Remaining -= DeltaSeconds;
     const bool bPassiveReaction =
         Reaction == TEXT("idle") || Reaction == TEXT("guide") ||
-        Reaction == TEXT("spot") || Reaction == TEXT("warn");
+        Reaction == TEXT("spot") || Reaction == TEXT("warn") || IsMusical();
     if (bHasCurrentSense && bPassiveReaction)
     {
         AReedPlayer* OwnerPlayer = nullptr;
@@ -279,7 +323,7 @@ void AReedCreature::Move(float DeltaSeconds)
         else
         {
             ClearSpottedForage();
-            if (Reaction != TEXT("idle"))
+            if (Reaction != TEXT("idle") && !IsMusical())
             {
                 Reaction = TEXT("idle");
                 Target = nullptr;
@@ -287,6 +331,7 @@ void AReedCreature::Move(float DeltaSeconds)
             }
         }
     }
+    if (MoveWithMusic(DeltaSeconds)) return;
     if (Reaction != TEXT("idle") && Remaining <= 0.f)
     {
         Reaction = TEXT("idle");
@@ -328,6 +373,195 @@ void AReedCreature::Move(float DeltaSeconds)
             }
         }
     }
+}
+
+bool AReedCreature::IsMusical() const
+{
+    return Reaction == TEXT("drum") || Reaction == TEXT("answer") || Reaction == TEXT("invite");
+}
+
+void AReedCreature::SetMusicReaction(const TCHAR* NewReaction, AActor* NewTarget)
+{
+    if (Reaction == NewReaction && Target == NewTarget) return;
+    Reaction = NewReaction;
+    Target = NewTarget;
+    ForceNetUpdate();
+}
+
+bool AReedCreature::StepTo(const FVector& Goal, float Speed, float DeltaSeconds)
+{
+    const FVector Here = GetActorLocation();
+    const FVector Path(Goal.X - Here.X, Goal.Y - Here.Y, 0.);
+    const double Distance = Path.Size();
+    if (Distance < 4.) return true;
+    const double Step = FMath::Min(Distance, static_cast<double>(Speed * DeltaSeconds));
+    SetActorLocationAndRotation(Here + Path * (Step / Distance), Path.Rotation());
+    return false;
+}
+
+void AReedCreature::FaceToward(const FVector& Point, float DeltaSeconds)
+{
+    const FVector Offset = Point - GetActorLocation();
+    if (Offset.SizeSquared2D() < 1.) return;
+    SetActorRotation(FRotator(0.f,
+        FMath::FixedTurn(GetActorRotation().Yaw, Offset.Rotation().Yaw, 300.f * DeltaSeconds), 0.f));
+}
+
+bool AReedCreature::MoveWithMusic(float DeltaSeconds)
+{
+    if (Reaction != TEXT("idle") && !IsMusical()) return false;
+    AReedJam* Jam = AReedJam::Get(GetWorld());
+    if (!Jam || !Jam->IsStirring())
+    {
+        bSettled = false;
+        bInviting = false;
+        NextInviteAt = 0;
+        if (IsMusical() && Reaction != TEXT("answer")) SetMusicReaction(TEXT("idle"));
+        return Reaction == TEXT("answer") && Remaining > 0.f;
+    }
+
+    if (Slot == 2)
+    {
+        if (Reaction == TEXT("answer") && Remaining > 0.f) return true;
+        TArray<uint8> Degrees, Delays;
+        if (Jam->TakePhrase(GetActorLocation(), Degrees, Delays))
+        {
+            Remaining = .7f;
+            for (uint8 Delay : Delays) Remaining += Delay * .01f;
+            SetMusicReaction(TEXT("answer"));
+            Whistle(Degrees, Delays);
+            return true;
+        }
+    }
+    else if (Jam->IsMusicAtFire())
+    {
+        bInviting = false;
+        if (StepTo(AReedJam::FireLocation + PipDrumOffset, CampTrot, DeltaSeconds))
+        {
+            SetMusicReaction(TEXT("drum"));
+            FaceToward(AReedJam::FireLocation, DeltaSeconds);
+        }
+        else
+        {
+            SetMusicReaction(TEXT("idle"));
+        }
+        return true;
+    }
+
+    AReedPlayer* Friend = nullptr;
+    for (TActorIterator<AReedPlayer> It(GetWorld()); It; ++It)
+    {
+        // Only follow a player who is on foot in the meadow.
+        const FVector At = It->GetActorLocation();
+        if (It->Slot == Slot && !It->IsMounted() && At.X < 1000. && At.Size2D() < 1700. && At.Z < 250.) Friend = *It;
+    }
+    if (Slot == 1 && Invite(Jam, Friend, DeltaSeconds)) return true;
+    if (IsMusical()) SetMusicReaction(TEXT("idle"));
+
+    bSettled = Jam->GetMorale() >= (bSettled ? UnsettleMorale : SettleMorale);
+    if (!bSettled || !Friend)
+    {
+        bHasSettleSpot = false;
+        return false;
+    }
+    return SettleNear(Friend, DeltaSeconds);
+}
+
+bool AReedCreature::SettleNear(const AReedPlayer* Friend, float DeltaSeconds)
+{
+    // Pick a spot and stay there until the player moves on, rather than shadowing every step.
+    const FVector At = Friend->GetActorLocation();
+    const double Away = FVector::Dist2D(SettleSpot, At);
+    if (!bHasSettleSpot || Away > 340. || Away < 70.)
+    {
+        const FVector Side = (GetActorLocation() - At).GetSafeNormal2D();
+        SettleSpot = At + (Side.IsNearlyZero() ? FVector(0, Slot == 1 ? -1 : 1, 0) : Side) * 175.;
+        bHasSettleSpot = true;
+    }
+    if (StepTo(SettleSpot, CampTrot, DeltaSeconds)) FaceToward(At, DeltaSeconds);
+    return true;
+}
+
+bool AReedCreature::Invite(AReedJam* Jam, AReedPlayer* Friend, float DeltaSeconds)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Jam->GetMorale() < InviteMorale && !bInviting) return false;
+    if (NextInviteAt <= 0) NextInviteAt = Now + FirstInvite;
+    if (!bInviting && Now < NextInviteAt) return false;
+
+    TActorIterator<AReedBall> It(GetWorld());
+    AReedBall* Ball = It ? *It : nullptr;
+    // Leave a rolling, carried or distant ball alone.
+    const bool bBallResting = Ball && Ball->IsSlowLooseBall(40., 75.) &&
+        Ball->GetActorLocation().X < 900. && Ball->GetActorLocation().Size2D() < 1500.;
+    const bool bBowed = Reaction == TEXT("invite") && Remaining <= 0.f;
+    if (!Friend || !bBallResting || bBowed || (bInviting && Now > InviteEndsAt) ||
+        FVector::Dist2D(Friend->GetActorLocation(), Ball->GetActorLocation()) > 1100.)
+    {
+        bInviting = false;
+        NextInviteAt = Now + (bBowed ? FMath::FRandRange(40., 60.) : 10.);
+        return false;
+    }
+    if (!bInviting)
+    {
+        bInviting = true;
+        InviteEndsAt = Now + 12.;
+    }
+    if (Reaction == TEXT("invite"))
+    {
+        FaceToward(Ball->GetActorLocation(), DeltaSeconds);
+        return true;
+    }
+    // Bow across the ball from the player. Pip never touches it.
+    const FVector BallAt = Ball->GetActorLocation();
+    const FVector Beyond = (BallAt - Friend->GetActorLocation()).GetSafeNormal2D();
+    if (StepTo(BallAt + Beyond * 95., CampTrot, DeltaSeconds))
+    {
+        Remaining = InviteBow;
+        SetMusicReaction(TEXT("invite"), Ball);
+    }
+    return true;
+}
+
+void AReedCreature::Whistle_Implementation(const TArray<uint8>& Degrees, const TArray<uint8>& Delays)
+{
+    if (GetNetMode() == NM_DedicatedServer) return;
+    WhistleStartedAt = GetWorld()->GetTimeSeconds();
+    WhistleNotes.Reset();
+    double At = WhistleStartedAt;
+    for (int32 Index = 0; Index < FMath::Min(Degrees.Num(), Delays.Num()); ++Index)
+    {
+        At += Delays[Index] * .01;
+        WhistleNotes.Add({ At, Degrees[Index] });
+    }
+#if WITH_EDITOR
+    UE_LOG(LogTemp, Display, TEXT("ReedTest moss-answer"));
+#endif
+}
+
+void AReedCreature::WhistlePending()
+{
+    if (WhistleNotes.IsEmpty()) return;
+    // Moss gives way when someone starts again.
+    const AReedJam* Jam = AReedJam::Get(GetWorld());
+    if (Jam && Jam->GetLastHeardAt() > WhistleStartedAt)
+    {
+        WhistleNotes.Reset();
+        return;
+    }
+    if (GetWorld()->GetTimeSeconds() < WhistleNotes[0].At) return;
+
+    // An octave above the flute, so nobody mistakes it for the player.
+    const int32 Semitones = AReedInstrument::FluteSemitones(WhistleNotes[0].Degree) + 12;
+    WhistleNotes.RemoveAt(0);
+    const int32 Root = FMath::Abs(Semitones - WhistleRoots[0]) <= FMath::Abs(Semitones - WhistleRoots[1]) ? 0 : 1;
+    WhistleVoices[WhistleVoice]->FadeOut(.08f, 0.f);
+    WhistleVoice = (WhistleVoice + 1) % WhistleVoices.Num();
+    UAudioComponent* Part = WhistleVoices[WhistleVoice];
+    Part->SetSound(WhistleSounds[Root]);
+    Part->SetPitchMultiplier(FMath::Pow(2.f, (Semitones - WhistleRoots[Root]) / 12.f));
+    Part->SetVolumeMultiplier(.30f);
+    Part->Play();
 }
 
 void AReedCreature::BuildShape()
@@ -507,7 +741,15 @@ void AReedCreature::Pose(float DeltaSeconds)
     SmoothedSpeed = FMath::FInterpTo(SmoothedSpeed, RawSpeed, DeltaSeconds, 10.f);
 
     const bool bChasing = Reaction == TEXT("chase");
-    const bool bCrouching = Slot == 1 && Reaction == TEXT("crouch");
+    const bool bCrouching = Slot == 1 && (Reaction == TEXT("crouch") || Reaction == TEXT("invite"));
+    const bool bDrumming = Reaction == TEXT("drum");
+    const bool bAnswering = Reaction == TEXT("answer");
+    int32 Beat = 0;
+    float BeatPulse = 0.f;
+    if (bDrumming)
+    {
+        if (const AReedJam* Jam = AReedJam::Get(GetWorld())) BeatPulse = Jam->GetBeat(Beat);
+    }
     const bool bTapping = Slot == 1 && Reaction == TEXT("tap");
     const bool bSensing = Reaction == TEXT("sense_current");
     const bool bGuiding = Reaction == TEXT("guide");
@@ -556,6 +798,24 @@ void AReedCreature::Pose(float DeltaSeconds)
         SpinePitch = 10.f;
         FL = 38.f; FR = -24.f;
         BL = -30.f; BR = 20.f;
+    }
+    else if (bDrumming)
+    {
+        // Paws take alternate beats. Each one waits in the air and lands on the hit.
+        const float Raised = 58.f - 46.f * BeatPulse;
+        BodyPitch = 9.f;
+        BodyZ = 1.f + 2.f * BeatPulse;
+        HeadPitch = 6.f - 14.f * BeatPulse;
+        EarPitch = 12.f * BeatPulse;
+        FL = (Beat & 1) ? Raised : 30.f;
+        FR = (Beat & 1) ? 30.f : Raised;
+    }
+    else if (bAnswering)
+    {
+        SpinePitch = 8.f;
+        HeadPitch = 20.f + Wave * 4.f;
+        HeadRoll = Wave * 6.f;
+        EarPitch = 10.f;
     }
     else if (bWarning)
     {
@@ -642,7 +902,7 @@ void AReedCreature::Pose(float DeltaSeconds)
 
     const float TailFreq = bCrouching ? 20.f : (bWarning ? 14.f : (bGallop ? 10.f : (bTrot ? 6.f : 2.6f)));
     const float TailAmp = bCrouching ? 22.f : (bWarning ? 20.f : (bGallop ? 8.f : 12.f));
-    const float TailBasePitch = (Slot == 1) ? (bGallop ? 4.f : (bCrouching ? 28.f : 18.f)) : -4.f;
+    const float TailBasePitch = (Slot == 1) ? (bDrumming ? 34.f - 40.f * BeatPulse : (bGallop ? 4.f : (bCrouching ? 28.f : 18.f))) : -4.f;
     for (int32 i = 0; i < TailPivots.Num(); ++i)
     {
         if (USceneComponent* Seg = TailPivots[i])

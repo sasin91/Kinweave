@@ -26,6 +26,8 @@
 #include "ReedCreature.h"
 #include "ReedForage.h"
 #include "ReedGuestWindow.h"
+#include "ReedInstrument.h"
+#include "ReedJam.h"
 #include "ReedMat.h"
 #include "ReedPlayer.h"
 #include "ReedWyrm.h"
@@ -69,6 +71,14 @@ void AReedGameMode::StartPlay()
     Ball = GetWorld()->SpawnActor<AReedBall>(FVector(0, 0, 35), FRotator::ZeroRotator);
     Mats[0] = GetWorld()->SpawnActor<AReedMat>(FVector(620, -240, 0), FRotator::ZeroRotator);
     Mats[1] = GetWorld()->SpawnActor<AReedMat>(FVector(620, 240, 0), FRotator::ZeroRotator);
+    Jam = GetWorld()->SpawnActor<AReedJam>(AReedJam::FireLocation, FRotator::ZeroRotator);
+    // On the far side of the fire from the basket, beyond its weaving reach.
+    Instruments[0] = GetWorld()->SpawnActor<AReedInstrument>(
+        AReedJam::FireLocation + FVector(-108, -42, 5), FRotator(0, 20, 0));
+    Instruments[0]->Initialize(EReedInstrumentKind::Drum);
+    Instruments[1] = GetWorld()->SpawnActor<AReedInstrument>(
+        AReedJam::FireLocation + FVector(-82, 74, 2.5), FRotator(0, -48, 0));
+    Instruments[1]->Initialize(EReedInstrumentKind::Flute);
     Forages[0] = GetWorld()->SpawnActor<AReedForage>(FVector(1580, -420, 0), FRotator::ZeroRotator);
     Forages[1] = GetWorld()->SpawnActor<AReedForage>(FVector(1760, 380, 0), FRotator::ZeroRotator);
     for (int32 Index = 0; Index < 2; ++Index)
@@ -586,6 +596,10 @@ void AReedGameMode::Logout(AController* Player)
         for (AReedMat* Mat : Mats)
         {
             if (Mat) Mat->DropIfHeldBy(Pawn);
+        }
+        for (AReedInstrument* Instrument : Instruments)
+        {
+            if (Instrument) Instrument->DropIfHeldBy(Pawn);
         }
         for (AReedWyrm* Wyrm : Wyrms)
         {

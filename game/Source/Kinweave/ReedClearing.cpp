@@ -29,6 +29,11 @@ TAutoConsoleVariable<float> WindVolume(TEXT("kinweave.WindVolume"), 1.f,
 TAutoConsoleVariable<float> MusicVolume(TEXT("kinweave.MusicVolume"), 1.f,
     TEXT("Local music level, from 0 (wind only) to 1 (default)."));
 
+// Homewind leaves room for players within earshot, then drifts back in.
+constexpr double JamEarshot = 3500.;
+constexpr float JamRest = 6.f;
+constexpr float JamFloor = .01f;
+
 float ExposureAt(const FVector& Location)
 {
     // The fjord stays exposed even down at the water. A rider can also climb above the trees.
@@ -704,6 +709,17 @@ void AReedClearing::BeginPlay()
     }
 }
 
+void AReedClearing::OnInstrumentHeard(const FVector& At)
+{
+    if (!bPlayingWind) return;
+    for (const ULocalPlayer* Local : GetGameInstance()->GetLocalPlayers())
+    {
+        const APlayerController* Controller = Local->GetPlayerController(GetWorld());
+        const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+        if (Pawn && FVector::Dist(Pawn->GetActorLocation(), At) <= JamEarshot) JamRemaining = JamRest;
+    }
+}
+
 void AReedClearing::UpdateWindAudio(float DeltaSeconds)
 {
     // One stereo mix per world. Local partners share the output, remote riders have their own.
@@ -734,12 +750,15 @@ void AReedClearing::UpdateWindAudio(float DeltaSeconds)
     HornRemaining = FMath::Max(0.f, HornRemaining - DeltaSeconds);
     const bool bCalling = HornRemaining > 0.f;
     MusicGain = FMath::FInterpTo(MusicGain, bCalling ? .16f : 1.f, DeltaSeconds, bCalling ? 12.f : 1.1f);
-    const float Gain = .18f * MusicGain * FMath::Clamp(MusicVolume.GetValueOnGameThread(), 0.f, 1.f);
+    JamRemaining = FMath::Max(0.f, JamRemaining - DeltaSeconds);
+    const bool bJamming = JamRemaining > 0.f;
+    JamGain = FMath::FInterpTo(JamGain, bJamming ? JamFloor : 1.f, DeltaSeconds, bJamming ? 3.f : .35f);
+    const float Gain = .18f * MusicGain * JamGain * FMath::Clamp(MusicVolume.GetValueOnGameThread(), 0.f, 1.f);
     if (!FMath::IsNearlyEqual(Homewind->VolumeMultiplier, Gain))
         Homewind->SetVolumeMultiplier(Gain);
 
     // Count the quiet interval from the end of the piece, once for all local listeners.
-    if (!Homewind->IsPlaying() && Listeners && Gain > 0.f && !bCalling)
+    if (!Homewind->IsPlaying() && Listeners && Gain > 0.f && !bCalling && !bJamming)
     {
         QuietSeconds -= DeltaSeconds;
         if (QuietSeconds <= 0.f)

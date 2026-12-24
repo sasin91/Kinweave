@@ -6,6 +6,7 @@
 
 enum class EReedSaveStatus : uint8;
 class AReedBasket;
+class AReedInstrument;
 class AReedMat;
 class AReedWyrm;
 class UAudioComponent;
@@ -114,6 +115,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Reedwake")
     void SetSprinting(bool bInSprinting);
 
+    // Held instrument input. Main is the throw button, high is the kick button.
+    void PressNote(bool bHigh);
+    void ReleaseNote(bool bHigh);
+    AReedInstrument* GetHeldInstrument() const;
+
     void SetMouseSensitivity(float Value) { MouseSensitivity = FMath::Clamp(Value, 0.50f, 2.00f); }
     float GetMouseSensitivity() const { return MouseSensitivity; }
     void SetInvertLookY(bool bInvert) { bInvertLookY = bInvert; }
@@ -186,6 +192,8 @@ private:
     void ToggleGamepadSprint();
     void KickOrGustSurge();
     void ThrowOrGustSurge();
+    void ThrowReleased() { ReleaseNote(false); }
+    void KickReleased() { ReleaseNote(true); }
 
     UPROPERTY()
     TObjectPtr<UReedCameraRig> CameraRig;

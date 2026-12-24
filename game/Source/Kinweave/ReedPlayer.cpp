@@ -33,6 +33,8 @@
 #include "ReedCreature.h"
 #include "ReedBasket.h"
 #include "ReedForage.h"
+#include "ReedInstrument.h"
+#include "ReedJam.h"
 #include "ReedMat.h"
 #include "ReedWyrm.h"
 #include "Sound/SoundWave.h"
@@ -570,6 +572,7 @@ void AReedPlayer::UnPossessed()
         {
             if (AReedBall* Ball = Cast<AReedBall>(Actor)) Ball->DropIfHeldBy(this);
             if (AReedMat* Mat = Cast<AReedMat>(Actor)) Mat->DropIfHeldBy(this);
+            if (AReedInstrument* Instrument = Cast<AReedInstrument>(Actor)) Instrument->DropIfHeldBy(this);
         }
     }
     Super::UnPossessed();
@@ -725,9 +728,13 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::Gamepad_DPad_Down, IE_Pressed, this, &AReedPlayer::Dismount);
     Input->BindKey(EKeys::Gamepad_DPad_Up, IE_Pressed, this, &AReedPlayer::CallWyrm);
     Input->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+    Input->BindKey(EKeys::Gamepad_RightShoulder, IE_Released, this, &AReedPlayer::ThrowReleased);
     Input->BindKey(EKeys::Gamepad_RightTrigger, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+    Input->BindKey(EKeys::Gamepad_RightTrigger, IE_Released, this, &AReedPlayer::ThrowReleased);
     Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Released, this, &AReedPlayer::KickReleased);
     Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
+    Input->BindKey(EKeys::Gamepad_LeftShoulder, IE_Released, this, &AReedPlayer::KickReleased);
     Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
     Input->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
     Input->BindKey(EKeys::Gamepad_LeftThumbstick, IE_Pressed, this, &AReedPlayer::ToggleGamepadSprint);
@@ -737,7 +744,9 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
         Input->BindKey(EKeys::M, IE_Pressed, this, &AReedPlayer::Dismount);
         Input->BindKey(EKeys::N, IE_Pressed, this, &AReedPlayer::CallWyrm);
         Input->BindKey(EKeys::O, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+        Input->BindKey(EKeys::O, IE_Released, this, &AReedPlayer::ThrowReleased);
         Input->BindKey(EKeys::P, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
+        Input->BindKey(EKeys::P, IE_Released, this, &AReedPlayer::KickReleased);
         Input->BindKey(EKeys::RightShift, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
         Input->BindKey(EKeys::RightShift, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
         Input->BindKey(EKeys::RightControl, IE_Pressed, this, &AReedPlayer::OnSprintOrSurgePressed);
@@ -753,7 +762,9 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
         Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AReedPlayer::JumpOrWingbeatPressed);
         Input->BindKey(EKeys::SpaceBar, IE_Released, this, &AReedPlayer::JumpOrWingbeatReleased);
         Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AReedPlayer::ThrowOrGustSurge);
+        Input->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AReedPlayer::ThrowReleased);
         Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AReedPlayer::KickOrGustSurge);
+        Input->BindKey(EKeys::RightMouseButton, IE_Released, this, &AReedPlayer::KickReleased);
         Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::TurnRight);
         Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
         if (GetNetMode() == NM_Client)
@@ -795,6 +806,8 @@ void AReedPlayer::Tick(float DeltaSeconds)
         const float ThermalLiftScale = 1.0f + (Profile.LiftStat - 7) * 0.12f;    // Sora 1.00, Brine 1.24
         TurnAgilityScale = 1.0f + (Profile.AgilityStat - 7) * 0.10f;             // Sora 1.10, Brine 1.00
         const float VigorRegenScale = 1.0f + (Profile.VigorStat - 7) * 0.12f;    // Sora 1.12, Brine 1.24
+        const AReedJam* Jam = AReedJam::Get(GetWorld());
+        const float MoraleScale = Jam ? Jam->VigorScale() : 1.f;
 
         UCharacterMovementComponent* Move = GetCharacterMovement();
         if (IsLocallyControlled())
@@ -835,7 +848,7 @@ void AReedPlayer::Tick(float DeltaSeconds)
                 Move->MaxAcceleration = 1500.f;
                 Move->BrakingDecelerationFlying = 1024.f;
             }
-            Vigor = FMath::Clamp(Vigor + 0.45f * VigorRegenScale * DeltaSeconds, 0.f, 3.f);
+            Vigor = FMath::Clamp(Vigor + 0.45f * VigorRegenScale * MoraleScale * DeltaSeconds, 0.f, 3.f);
             bTailwind = false;
             FlightPitch = FMath::FInterpTo(FlightPitch, 0.f, DeltaSeconds, 6.f);
             BankAngle = FMath::FInterpTo(BankAngle, 0.f, DeltaSeconds, 6.f);
@@ -901,7 +914,7 @@ void AReedPlayer::Tick(float DeltaSeconds)
             const float Regen = (bTailwind ? 0.35f : 0.08f) +
                 ((Wind.bInThermal || Wind.bInRidgeLift) ? 0.55f : 0.f) +
                 (bDrafting ? 0.35f : 0.f);
-            Vigor = FMath::Clamp(Vigor + Regen * VigorRegenScale * DeltaSeconds, 0.f, 3.f);
+            Vigor = FMath::Clamp(Vigor + Regen * VigorRegenScale * MoraleScale * DeltaSeconds, 0.f, 3.f);
             BankAngle = FMath::FInterpTo(BankAngle, FMath::Clamp(YawDeltaRate * -0.45f, -38.f, 38.f), DeltaSeconds, 8.f);
 
             const bool bDescending = !Move || Move->Velocity.Z <= 30.f || DesiredVel.Z <= 0.f;
@@ -1039,6 +1052,7 @@ void AReedPlayer::ServerReturnToClearing_Implementation()
     {
         DismountWyrm();
     }
+    if (AReedInstrument* Instrument = GetHeldInstrument()) Instrument->DropIfHeldBy(this);
     if (UCharacterMovementComponent* Move = GetCharacterMovement())
     {
         Move->StopMovementImmediately();
@@ -1058,6 +1072,10 @@ void AReedPlayer::KickOrGustSurge()
     {
         GustSurge();
     }
+    else if (GetHeldInstrument())
+    {
+        PressNote(true);
+    }
     else
     {
         Kick();
@@ -1071,10 +1089,29 @@ void AReedPlayer::ThrowOrGustSurge()
     {
         GustSurge();
     }
+    else if (GetHeldInstrument())
+    {
+        PressNote(false);
+    }
     else
     {
         ThrowBall();
     }
+}
+
+AReedInstrument* AReedPlayer::GetHeldInstrument() const
+{
+    return AReedInstrument::HeldBy(this);
+}
+
+void AReedPlayer::PressNote(bool bHigh)
+{
+    if (AReedInstrument* Instrument = GetHeldInstrument()) Instrument->Press(bHigh, GetControlRotation().Pitch);
+}
+
+void AReedPlayer::ReleaseNote(bool bHigh)
+{
+    if (AReedInstrument* Instrument = GetHeldInstrument()) Instrument->Release(bHigh);
 }
 
 void AReedPlayer::Wingbeat()
@@ -1220,7 +1257,7 @@ void AReedPlayer::CompleteWyrmPickup(AReedWyrm* Wyrm)
     GetAttachedActors(Attached);
     for (const AActor* Item : Attached)
     {
-        if (Item->IsA<AReedBall>() || Item->IsA<AReedMat>()) return;
+        if (Item->IsA<AReedBall>() || Item->IsA<AReedMat>() || Item->IsA<AReedInstrument>()) return;
     }
     MountWyrm(Wyrm);
 #if WITH_EDITOR
@@ -1247,9 +1284,11 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
         }
     }
 
+    AReedInstrument* HeldInstrument = GetHeldInstrument();
+
     if (Intent == EReedIntent::CallWyrm)
     {
-        if (MountedWyrm || HeldMat || (Ball && Ball->GetHolder() == this) || Now < NextCallAt) return;
+        if (MountedWyrm || HeldMat || HeldInstrument || (Ball && Ball->GetHolder() == this) || Now < NextCallAt) return;
         AReedWyrm* Partner = Mode->GetCallPartner(this);
         if (Partner && Partner->TrySummon(this))
         {
@@ -1282,6 +1321,11 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             if (HeldMat->TryPlace(this)) NextPlayAt = Now + .25;
             return;
         }
+        if (HeldInstrument)
+        {
+            if (HeldInstrument->TryPlace(this)) NextPlayAt = Now + .25;
+            return;
+        }
         if (Ball && Ball->GetHolder() == this)
         {
             return;
@@ -1309,6 +1353,12 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
                 NearestMat = *It;
             }
         }
+        AReedInstrument* Instrument = AReedInstrument::FindLoose(this, BestMatDist);
+        if (Instrument && Instrument->TryPickUp(this))
+        {
+            NextPlayAt = Now + .25;
+            return;
+        }
         if (NearestMat && NearestMat->TryPickUp(this))
         {
             NextPlayAt = Now + .25;
@@ -1326,7 +1376,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
             NextPlayAt = Now + .25;
             return;
         }
-        if ((Ball && Ball->GetHolder() == this) || HeldMat != nullptr)
+        if ((Ball && Ball->GetHolder() == this) || HeldMat != nullptr || HeldInstrument)
         {
             return;
         }
@@ -1334,7 +1384,7 @@ void AReedPlayer::ServerPlay_Implementation(EReedIntent Intent)
         return;
     }
 
-    if (MountedWyrm || !Ball) return;
+    if (MountedWyrm || HeldInstrument || !Ball) return;
 
     if (Intent == EReedIntent::Mat)
     {
