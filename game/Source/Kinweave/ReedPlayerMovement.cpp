@@ -54,6 +54,13 @@ FVector AReedPlayer::GetSoleLocation(bool bLeft) const
     return ShinPivot->GetComponentTransform().TransformPosition(FVector(0.0, 0.0, -SoleBelowKnee));
 }
 
+void AReedPlayer::SetDrawnOffset(const FVector& WorldOffset, const FQuat& Turn)
+{
+    // The wyrm hangs off the capsule. A rider has to stay in its saddle.
+    if (MountedWyrm) DrawnRoot->SetRelativeTransform(FTransform::Identity);
+    else DrawnRoot->SetRelativeLocationAndRotation(GetActorRotation().UnrotateVector(WorldOffset), Turn);
+}
+
 void AReedPlayer::FaceAim()
 {
     AimFacingTimer = AimHoldTime;
@@ -63,7 +70,10 @@ void AReedPlayer::FaceAim()
 
 void AReedPlayer::UpdateGait(float DeltaSeconds)
 {
-    const FRotator Facing(0.0, GetActorRotation().Yaw, 0.0);
+    const FRotator Facing(0.0, DrawnRoot->GetComponentRotation().Yaw, 0.0);
+    const FVector DrawnLocation = DrawnRoot->GetComponentLocation();
+    const FVector DrawnStep = bHasPrevGroundYaw ? DrawnLocation - PrevDrawnLocation : FVector::ZeroVector;
+    PrevDrawnLocation = DrawnLocation;
     const FVector Velocity(GetVelocity().X, GetVelocity().Y, 0.0);
     float TurnRate = 0.f;
     FVector Acceleration = FVector::ZeroVector;
@@ -90,7 +100,15 @@ void AReedPlayer::UpdateGait(float DeltaSeconds)
     GaitDuty = Stride.Duty;
     GaitCadence = bFalling ? 0.f : FMath::Max(Speed / Stride.Length,
         FMath::Min(FMath::Abs(GaitTurnRate) / TurnPerCycle, MaxTurnCadence));
-    WalkPhase = FMath::Fmod(WalkPhase + GaitCadence * DeltaSeconds * UE_TWO_PI, 1000.f * UE_TWO_PI);
+    float Advance = GaitCadence * DeltaSeconds;
+    if (GetLocalRole() == ROLE_SimulatedProxy && Speed > 60.f && DeltaSeconds > KINDA_SMALL_NUMBER)
+    {
+        // Updates arrive unevenly, so a partner's body never moves at quite its reported speed.
+        // Step by the ground it covers on this screen, or the planted foot slides by the difference.
+        const float Covered = static_cast<float>(Facing.UnrotateVector(DrawnStep) | GaitVelocity) / Speed;
+        Advance *= FMath::Clamp(Covered / (Speed * DeltaSeconds), 0.f, 3.f);
+    }
+    WalkPhase = FMath::Fmod(WalkPhase + Advance * UE_TWO_PI, 1000.f * UE_TWO_PI);
 
     // Hips turn part of the way into a strafe. Past the side, the legs run backwards instead.
     const float Travel = FMath::RadiansToDegrees(FMath::Atan2(GaitVelocity.Y, GaitVelocity.X));

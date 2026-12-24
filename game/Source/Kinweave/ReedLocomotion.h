@@ -55,6 +55,7 @@ public:
     virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
     virtual void UpdateCharacterStateAfterMovement(float DeltaSeconds) override;
     virtual void PhysicsRotation(float DeltaTime) override;
+    virtual void SmoothClientPosition(float DeltaSeconds) override;
     virtual bool ClientUpdatePositionAfterServerUpdate() override;
     virtual class FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 

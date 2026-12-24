@@ -258,6 +258,20 @@ void UReedLocomotion::PhysicsRotation(float DeltaTime)
     MoveUpdatedComponent(FVector::ZeroVector, Next, false);
 }
 
+void UReedLocomotion::SmoothClientPosition(float DeltaSeconds)
+{
+    AReedPlayer* Player = Cast<AReedPlayer>(CharacterOwner);
+    if (!Player || !HasValidData() || NetworkSmoothingMode != ENetworkSmoothingMode::Exponential)
+    {
+        Super::SmoothClientPosition(DeltaSeconds);
+        return;
+    }
+    // Unreal eases only the Mesh. The gait, armour and Mesh share one root here, so ease that instead.
+    SmoothClientPosition_Interpolate(DeltaSeconds);
+    const FNetworkPredictionData_Client_Character* Data = GetPredictionData_Client_Character();
+    Player->SetDrawnOffset(Data->MeshTranslationOffset, Data->MeshRotationOffset);
+}
+
 bool UReedLocomotion::ClientUpdatePositionAfterServerUpdate()
 {
     // Replayed moves overwrite the live input.

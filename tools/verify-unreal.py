@@ -865,7 +865,12 @@ def test_locomotion_feel():
         check.that(85 <= jump["apex"] <= 115, f"{name} jump apex {jump['apex']} cm")
         check.that(0.4 <= jump["air"] < 0.8, f"{name} jump lasted {jump['air']} s")
     assert len(readings(text, "feel-jump")) == 2
-    print("  note watcher's view of the soles", only(seen, "feel-seen-soles"), flush=True)
+    # The same limits as on the runner's own screen, although updates reach the watcher unevenly.
+    seen_soles = only(seen, "feel-seen-soles")
+    check.that(seen_soles["stances"] >= 6, f"watcher saw {seen_soles['stances']:.0f} stances")
+    check.that(0 <= seen_soles["planted-speed"] <= 46,
+               f"watcher saw a planted sole slide at {seen_soles['planted-speed']} cm/s")
+    check.that(seen_soles["worst-drift"] <= 10, f"watcher's worst stance drifts {seen_soles['worst-drift']} cm")
     check.finish()
     print("Reedwake locomotion feel smoke test passed", flush=True)
 

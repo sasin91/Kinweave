@@ -73,7 +73,9 @@ AReedPlayer::AReedPlayer(const FObjectInitializer& ObjectInitializer)
     ViewCamera->SetRelativeRotation(FRotator(-20, 0, 0));
 
     RiderBody = CreateDefaultSubobject<USceneComponent>(TEXT("RiderBody"));
-    RiderBody->SetupAttachment(GetRootComponent());
+    DrawnRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DrawnRoot"));
+    DrawnRoot->SetupAttachment(GetRootComponent());
+    RiderBody->SetupAttachment(DrawnRoot);
 
     if (USkeletalMeshComponent* Skel = GetMesh())
     {

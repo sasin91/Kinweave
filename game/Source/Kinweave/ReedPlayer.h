@@ -145,6 +145,7 @@ public:
     // Pose state for tests. A planted sole should not move over the ground.
     bool IsFootPlanted(bool bLeft) const { return bLeft ? bLeftPlanted : bRightPlanted; }
     FVector GetSoleLocation(bool bLeft) const;
+    void SetDrawnOffset(const FVector& WorldOffset, const FQuat& Turn);
     float GetGaitCycles() const { return WalkPhase / UE_TWO_PI; }
     FReedVrykulAnimState GetVrykulAnimState() const;
 
@@ -217,6 +218,9 @@ private:
     TObjectPtr<UCameraComponent> ViewCamera;
 
     UPROPERTY()
+    TObjectPtr<USceneComponent> DrawnRoot; // Eases a partner's whole body over network corrections.
+
+    UPROPERTY(VisibleAnywhere)
     TObjectPtr<USceneComponent> RiderBody;
 
     UPROPERTY()
@@ -308,6 +312,7 @@ private:
     float PrevGroundYaw = 0.f;
     bool bHasPrevGroundYaw = false;
     FVector PrevGroundVelocity = FVector::ZeroVector;
+    FVector PrevDrawnLocation = FVector::ZeroVector;
     FVector GaitVelocity = FVector::ZeroVector; // Local to the actor, smoothed.
     float GaitTurnRate = 0.f;                   // rad/s
     float GaitWeight = 0.f;

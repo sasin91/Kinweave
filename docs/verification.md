@@ -52,7 +52,7 @@ These run by default without a GPU:
 
 `player_model` needs a Vulkan host. It checks that the drawn characters' feet stay planted in a straight walk.
 
-With 120 ms of lag that varies by 30 ms, a partner's feet slide at about 210 cm/s on the watching screen. `locomotion_feel` prints this but does not fail on it.
+`locomotion_feel` applies the same planted-sole limits on the watching screen, where updates arrive 120 ms late and vary by 30 ms. Unreal eases network corrections on the character `Mesh` only. Our gait and armour share a root with it, so `UReedLocomotion::SmoothClientPosition` eases `DrawnRoot` instead, and a partner's stride follows the ground covered on this screen.
 
 ### Options and closing windows
 
