@@ -13,6 +13,7 @@ class UAudioComponent;
 class SReedControlsOverlay;
 class UCameraComponent;
 class UReedCameraRig;
+class UReedLocomotion;
 class USpringArmComponent;
 class UStaticMeshComponent;
 
@@ -42,7 +43,7 @@ class KINWEAVE_API AReedPlayer : public ACharacter
     GENERATED_BODY()
 
 public:
-    AReedPlayer();
+    AReedPlayer(const FObjectInitializer& ObjectInitializer);
 
     UPROPERTY(ReplicatedUsing = OnRep_Slot, BlueprintReadOnly, Category = "Reedwake")
     int32 Slot = 0;
@@ -133,6 +134,17 @@ public:
     bool IsTailwind() const { return bTailwind; }
 
     UCameraComponent* GetViewCamera() const { return ViewCamera; }
+    UReedCameraRig* GetCameraRig() const { return CameraRig; }
+
+    UReedLocomotion* GetLocomotion() const;
+    // Anything attached to a rider on foot is in their hands.
+    bool IsHoldingItem() const;
+    virtual bool CanJumpWhileFalling() const override;
+
+    // Pose state for tests. A planted sole should not move over the ground.
+    bool IsFootPlanted(bool bLeft) const { return bLeft ? bLeftPlanted : bRightPlanted; }
+    FVector GetSoleLocation(bool bLeft) const;
+    float GetGaitCycles() const { return WalkPhase / UE_TWO_PI; }
 
 protected:
     virtual void BeginPlay() override;
@@ -167,12 +179,6 @@ private:
     UFUNCTION(Server, Reliable)
     void ServerReturnToClearing();
 
-    UFUNCTION(Server, Reliable)
-    void ServerSetSprinting(bool bNewSprinting);
-
-    UFUNCTION(Server, Reliable)
-    void ServerCoyoteJump();
-
     UFUNCTION()
     void OnRep_Slot();
 
@@ -183,7 +189,10 @@ private:
     void DismountWyrm();
     void UpdateFlightOverlay(float DeltaSeconds);
     void UpdateRiderPosture(float DeltaSeconds);
+    void UpdateGait(float DeltaSeconds);
+    void PoseLegs(float DeltaSeconds, float KickAlpha);
     void UpdateOnFoot(float DeltaSeconds);
+    void FaceAim();
     void MoveOnFoot(float Forward, float Right);
     void JumpOrWingbeatPressed();
     void JumpOrWingbeatReleased();
@@ -248,6 +257,7 @@ private:
 
     void LookUp(float Value);
     void TurnRight(float Value);
+    void ZoomCamera(float Value);
     bool IsSplitScreenGuest() const;
     void EnsureClientOverlay();
     void ToggleControlsOverlay();
@@ -263,11 +273,12 @@ private:
     bool bInvertLookY = false;
     bool bSprintKeyDown = false;
     bool bGamepadSprintToggled = false;
-    float CoyoteTimer = 0.f;
     float JumpBufferTimer = 0.f;
-    bool bUsedCoyoteJump = false;
+    float AimFacingTimer = 0.f;
     bool bWasFallingOnFoot = false;
     float LandingDipTimer = 0.f;
+    float LandingDipDepth = 0.f;
+    float FallSpeed = 0.f;
     float MountBlendAlpha = 1.f;
     double NextPlayAt = 0;
     double NextReturnAt = 0;
@@ -293,6 +304,25 @@ private:
     float CurrentRightElbow = 12.f;
     float PrevGroundYaw = 0.f;
     bool bHasPrevGroundYaw = false;
+    FVector PrevGroundVelocity = FVector::ZeroVector;
+    FVector GaitVelocity = FVector::ZeroVector; // Local to the actor, smoothed.
+    float GaitTurnRate = 0.f;                   // rad/s
+    float GaitWeight = 0.f;
+    float AirWeight = 0.f;
+    float LegBlend = 1.f;
+    float ArmFreedom = 1.f;
+    float HipYaw = 0.f;
+    float SwingForward = 0.f; // 1 when the left foot is furthest forward.
+    float RunAlpha = 0.f;
+    float GaitDuty = 0.5f;
+    float GaitCadence = 0.f;                    // Cycles per second.
+    float GaitBob = 0.f;
+    float HipDrop = 0.f;
+    FVector2D Lean = FVector2D::ZeroVector;     // X pitch, Y roll.
+    FVector2D LeanVelocity = FVector2D::ZeroVector;
+    bool bBackpedalling = false;
+    bool bLeftPlanted = true;
+    bool bRightPlanted = true;
     float ActionAnimTimer = 0.f;
     uint8 ActionAnimKind = 0; // 0=None, 1=Throw, 2=Kick, 3=Interact
     bool bDiscoveredPlay = false;

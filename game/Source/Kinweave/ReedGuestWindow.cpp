@@ -233,6 +233,25 @@ public:
         return FReply::Handled();
     }
 
+    // Slate sends the wheel to the capturing window, or to the hovered one when nothing is captured.
+    virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+    {
+        if (AReedGameMode* Mode = GameMode.Get(); Mode && Mode->IsGameMenuVisible(2))
+        {
+            return FReply::Handled();
+        }
+        if (APlayerController* PC = GuestController.Get())
+        {
+            FViewport* Viewport = nullptr;
+            if (UGameViewportClient* VP = MainViewport.Get()) Viewport = VP->Viewport;
+            FInputKeyEventArgs Args(Viewport, GetGuestInputDevice(PC), EKeys::MouseWheelAxis,
+                MouseEvent.GetWheelDelta(), FApp::GetDeltaTime(), 1, MouseEvent.GetEventTimestamp());
+            Args.ControllerId = 1;
+            PC->InputKey(Args);
+        }
+        return FReply::Handled();
+    }
+
     virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override
     {
         bMouseCaptured = false;

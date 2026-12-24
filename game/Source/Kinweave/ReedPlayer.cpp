@@ -35,6 +35,7 @@
 #include "ReedForage.h"
 #include "ReedInstrument.h"
 #include "ReedJam.h"
+#include "ReedLocomotion.h"
 #include "ReedMat.h"
 #include "ReedWyrm.h"
 #include "Sound/SoundWave.h"
@@ -43,15 +44,12 @@
 #include "ReedGameMode.h"
 #include "ReedShapes.h"
 
-AReedPlayer::AReedPlayer()
+AReedPlayer::AReedPlayer(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer.SetDefaultSubobjectClass<UReedLocomotion>(ACharacter::CharacterMovementComponentName))
 {
     bReplicates = true;
-    bUseControllerRotationYaw = true;
+    bUseControllerRotationYaw = false; // UReedLocomotion turns the body.
     PrimaryActorTick.bCanEverTick = true;
-    GetCharacterMovement()->MaxWalkSpeed = 460.f;
-    GetCharacterMovement()->JumpZVelocity = 440.f;
-    GetCharacterMovement()->AirControl = 0.35f;
-    GetCharacterMovement()->bEnablePhysicsInteraction = false;
 
     CameraRig = CreateDefaultSubobject<UReedCameraRig>(TEXT("CameraRig"));
     CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
@@ -138,7 +136,7 @@ void AReedPlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(AReedPlayer, BankAngle);
     DOREPLIFETIME(AReedPlayer, WingbeatVisualTimer);
     DOREPLIFETIME(AReedPlayer, DashQuirkTimer);
-    DOREPLIFETIME(AReedPlayer, bSprinting);
+    DOREPLIFETIME_CONDITION(AReedPlayer, bSprinting, COND_SkipOwner); // The owner predicts it.
 }
 
 void AReedPlayer::AssignSlot(int32 InSlot)
@@ -170,9 +168,10 @@ void AReedPlayer::OnRep_Slot()
 void AReedPlayer::OnRep_MountedWyrm()
 {
     bHasLastAimYaw = false;
-    bUseControllerRotationYaw = (MountedWyrm == nullptr);
     if (MountedWyrm)
     {
+        // Flight starts facing the camera.
+        if (IsLocallyControlled()) SetActorRotation(FRotator(0.f, GetControlRotation().Yaw, 0.f));
         MountBlendAlpha = 0.f;
         bSprinting = false;
     }
@@ -195,7 +194,6 @@ void AReedPlayer::DismountWyrm()
     WingbeatVisualTimer = 0.f;
     DashQuirkTimer = 0.f;
     bHasLastAimYaw = false;
-    bUseControllerRotationYaw = true;
     if (UCharacterMovementComponent* Move = GetCharacterMovement())
     {
         Move->SetMovementMode(MOVE_Walking);
@@ -767,6 +765,7 @@ void AReedPlayer::SetupPlayerInputComponent(UInputComponent* Input)
         Input->BindKey(EKeys::RightMouseButton, IE_Released, this, &AReedPlayer::KickReleased);
         Input->BindAxisKey(EKeys::MouseX, this, &AReedPlayer::TurnRight);
         Input->BindAxisKey(EKeys::MouseY, this, &AReedPlayer::LookUp);
+        Input->BindAxisKey(EKeys::MouseWheelAxis, this, &AReedPlayer::ZoomCamera);
         if (GetNetMode() == NM_Client)
         {
             Input->BindKey(EKeys::F1, IE_Pressed, this, &AReedPlayer::ToggleControlsOverlay);
@@ -789,12 +788,21 @@ void AReedPlayer::LookUp(float Value)
     AddControllerPitchInput(Value * MouseSensitivity * Sign);
 }
 
+void AReedPlayer::ZoomCamera(float Value)
+{
+    if (bGameMenuOpen || Value == 0.f) return;
+    CameraRig->AddZoom(Value);
+}
+
 void AReedPlayer::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    CameraRig->Update(CameraArm, ViewCamera,
-        {MountedWyrm != nullptr, bTailwind || DashQuirkTimer > 0.f, bSprinting && GetVelocity().Size2D() > 300.f},
-        DeltaSeconds);
+    if (IsLocallyControlled())
+    {
+        CameraRig->Update(CameraArm, ViewCamera,
+            {MountedWyrm != nullptr, bTailwind || DashQuirkTimer > 0.f, bSprinting && GetVelocity().Size2D() > 300.f},
+            DeltaSeconds);
+    }
     LandingDipTimer = FMath::Max(0.f, LandingDipTimer - DeltaSeconds);
 
     bool bNearGroundWhileMounted = false;
@@ -1031,14 +1039,14 @@ void AReedPlayer::Tick(float DeltaSeconds)
 #endif
 }
 
-void AReedPlayer::Interact() { if (!bGameMenuOpen) { ActionAnimKind = 3; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Interact); } }
+void AReedPlayer::Interact() { if (!bGameMenuOpen) { ActionAnimKind = 3; ActionAnimTimer = 0.34f; if (IsHoldingItem()) FaceAim(); ServerPlay(EReedIntent::Interact); } }
 void AReedPlayer::Retrieve() { if (!bGameMenuOpen) { ActionAnimKind = 3; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Retrieve); } }
-void AReedPlayer::ThrowBall() { if (!bGameMenuOpen) { ActionAnimKind = 1; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Throw); } }
-void AReedPlayer::Kick() { if (!bGameMenuOpen) { ActionAnimKind = 2; ActionAnimTimer = 0.34f; ServerPlay(EReedIntent::Kick); } }
-void AReedPlayer::ToggleMat() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Mat); }
+void AReedPlayer::ThrowBall() { if (!bGameMenuOpen) { ActionAnimKind = 1; ActionAnimTimer = 0.34f; FaceAim(); ServerPlay(EReedIntent::Throw); } }
+void AReedPlayer::Kick() { if (!bGameMenuOpen) { ActionAnimKind = 2; ActionAnimTimer = 0.34f; FaceAim(); ServerPlay(EReedIntent::Kick); } }
+void AReedPlayer::ToggleMat() { if (!bGameMenuOpen) { if (IsHoldingItem()) FaceAim(); ServerPlay(EReedIntent::Mat); } }
 void AReedPlayer::ToggleMount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Mount); }
 void AReedPlayer::Dismount() { if (!bGameMenuOpen) ServerPlay(EReedIntent::Dismount); }
-void AReedPlayer::ReturnToClearing() { ServerReturnToClearing(); }
+void AReedPlayer::ReturnToClearing() { FaceAim(); ServerReturnToClearing(); }
 
 void AReedPlayer::ServerReturnToClearing_Implementation()
 {
@@ -1062,6 +1070,7 @@ void AReedPlayer::ServerReturnToClearing_Implementation()
     const FVector SpawnLoc(Side * 132.0, Side * 120.0, 100.0);
     const FRotator SpawnRot(0.0, Slot == 2 ? 180.0 : 0.0, 0.0);
     SetActorLocationAndRotation(SpawnLoc, SpawnRot, false, nullptr, ETeleportType::TeleportPhysics);
+    if (AController* Owning = GetController()) Owning->ClientSetRotation(SpawnRot);
     ForceNetUpdate();
 }
 
@@ -1222,7 +1231,7 @@ void AReedPlayer::MountWyrm(AReedWyrm* Wyrm)
     WingbeatVisualTimer = 0.f;
     DashQuirkTimer = 0.f;
     bHasLastAimYaw = false;
-    bUseControllerRotationYaw = false;
+    if (GetController()) SetActorRotation(FRotator(0.f, GetControlRotation().Yaw, 0.f));
     GetCharacterMovement()->SetMovementMode(MOVE_Flying);
     bHasFlightOverlayState = false;
     NextPlayAt = GetWorld()->GetTimeSeconds() + .25;
