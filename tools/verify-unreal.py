@@ -1122,6 +1122,8 @@ def test_player_model():
         check.that(feet["stances"] >= 6, f"p{slot}: {feet['stances']:.0f} drawn stances")
         check.that(0 <= feet["planted-speed"] <= 46, f"p{slot}: planted foot slides at {feet['planted-speed']} cm/s")
         check.that(feet["worst-drift"] <= 10, f"p{slot}: worst stance drifts {feet['worst-drift']} cm")
+        check.that(0.9 <= feet["head-scale"] <= 1.1, f"p{slot}: head drawn at {feet['head-scale']} of its size")
+        check.that(feet["head-travel"] >= 0.5, f"p{slot}: head moves {feet['head-travel']} cm with the walk")
     check.finish()
 
 

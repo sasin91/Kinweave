@@ -158,6 +158,9 @@ struct AReedPlayer::FSmokeProbe
     FVector Mark = FVector::ZeroVector;
     FSoleProbe Soles;
     FSoleProbe DrawnFeet;
+    double HeadScale = 1000;
+    double HeadLow = 1000;
+    double HeadHigh = -1000;
     FBallProbe Ball;
 
     // Watcher
@@ -297,6 +300,12 @@ void AReedPlayer::SmokeFeel(APlayerController* PC, float DeltaSeconds)
         if (P.T >= .7 && GetMesh()->GetSkeletalMeshAsset())
         {
             P.DrawnFeet.bDrawn = true;
+            // The built head and horn hang from the hidden head bone. They need its motion but not its hiding.
+            const USceneComponent* HeadAnchor = Horn->GetAttachParent();
+            const double HeadZ = GetActorTransform().InverseTransformPosition(HeadAnchor->GetComponentLocation()).Z;
+            P.HeadScale = FMath::Min(P.HeadScale, HeadAnchor->GetComponentScale().GetAbsMin());
+            P.HeadLow = FMath::Min(P.HeadLow, HeadZ);
+            P.HeadHigh = FMath::Max(P.HeadHigh, HeadZ);
             P.DrawnFeet.Sample(this, DeltaSeconds);
         }
         if (P.T < 2.4) return;
@@ -304,8 +313,9 @@ void AReedPlayer::SmokeFeel(APlayerController* PC, float DeltaSeconds)
         UE_LOG(LogTemp, Display,
             TEXT("ReedTest feel-soles speed=%.0f stances=%d planted-time=%.2f planted-speed=%.1f worst-drift=%.2f height=%.2f..%.2f"),
             Speed, P.Soles.Stances, P.Soles.Time, P.Soles.Speed(), P.Soles.WorstDrift, P.Soles.MinHeight, P.Soles.MaxHeight);
-        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-drawn p%d stances=%d planted-speed=%.1f worst-drift=%.2f height=%.2f..%.2f head=%s"),
+        UE_LOG(LogTemp, Display, TEXT("ReedTest feel-drawn p%d stances=%d planted-speed=%.1f worst-drift=%.2f height=%.2f..%.2f head-scale=%.2f head-travel=%.2f head=%s"),
             Slot, P.DrawnFeet.Stances, P.DrawnFeet.Speed(), P.DrawnFeet.WorstDrift, P.DrawnFeet.MinHeight, P.DrawnFeet.MaxHeight,
+            P.HeadScale, P.HeadHigh - P.HeadLow,
             *GetActorTransform().InverseTransformPosition(GetMesh()->GetBoneLocation(TEXT("head"))).ToString());
         P.Next();
         break;
