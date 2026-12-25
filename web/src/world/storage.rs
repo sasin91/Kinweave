@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::domain::{Event, Play, State};
+use super::domain::{BasketAction, Creature, Event, Play, State};
 
 pub struct Storage {
     directory: PathBuf,
@@ -86,7 +86,7 @@ impl Save {
             .state
             .creatures
             .iter()
-            .position(|c| c.player == play.player)
+            .position(|c| c.player == play.player())
             .ok_or("unknown_player")?;
         let previous = &self.players[index];
         if sequence == 0 || sequence < previous.sequence {
@@ -104,7 +104,12 @@ impl Save {
         }
 
         let mut next = self.clone();
-        let event = next.state.apply(play)?;
+        let event = match play {
+            Play::Companion(play) => Event::Companion(next.state.apply(play)?),
+            Play::Basket { action, .. } => Event::Basket {
+                basket: next.state.advance_basket(*action)?,
+            },
+        };
         next.revision = self
             .revision
             .checked_add(1)
@@ -128,24 +133,75 @@ impl Save {
         {
             return Err("inconsistent_revision");
         }
-        for (creature, progress) in self.state.creatures.iter().zip(&self.players) {
-            if progress.sequence < u64::from(creature.bond) || progress.sequence > progress.revision {
-                return Err("inconsistent_sequence");
-            }
-            match &progress.last {
-                None if progress.revision == 0 => (),
-                Some(play) if progress.sequence > 0 && play.player == creature.player => {
-                    let mut state = self.state.clone();
-                    if state.apply(play)?.bond_changed
-                        || (progress.sequence == u64::from(creature.bond)
-                            && creature.memories.last() != Some(&play.response))
-                    {
-                        return Err("missing_memory");
-                    }
-                }
-                _ => return Err("invalid_receipt"),
+
+        // The latest receipt per seat survives. Check that the missing steps can fit around those two receipts.
+        let mut seats = [
+            (a, a.basket_capacity(&self.state.creatures[0], &self.state)?),
+            (b, b.basket_capacity(&self.state.creatures[1], &self.state)?),
+        ];
+        seats.sort_by_key(|(seat, _)| seat.revision);
+        let [(early, early_capacity), (late, mut late_capacity)] = seats;
+        let mut steps = self.state.basket.steps();
+        if steps.len() as u64 > early_capacity + late_capacity {
+            return Err("invalid_basket_stage");
+        }
+        if let Some(action) = late.basket_action() {
+            steps = steps.strip_suffix(&[action]).ok_or("invalid_basket_stage")?;
+            late_capacity -= 1;
+        }
+        if let Some(action) = early.basket_action() {
+            let position = steps
+                .iter()
+                .position(|&step| step == action)
+                .ok_or("invalid_basket_stage")?;
+            let completed = position as u64 + 1;
+            // After this receipt only the other seat can act, up to its own final receipt.
+            let earlier_partner_plays = early.revision - early.sequence;
+            let later_partner_plays = late.revision - early.revision - 1;
+            if completed > early_capacity + earlier_partner_plays
+                || steps.len() as u64 - completed > late_capacity.min(later_partner_plays)
+            {
+                return Err("invalid_basket_stage");
             }
         }
         Ok(())
+    }
+}
+
+impl Progress {
+    fn basket_action(&self) -> Option<BasketAction> {
+        match self.last.as_ref()? {
+            Play::Basket { action, .. } => Some(*action),
+            Play::Companion(_) => None,
+        }
+    }
+
+    fn basket_capacity(&self, creature: &Creature, state: &State) -> Result<u64, &'static str> {
+        let Some(play) = &self.last else {
+            return if self.revision == 0 && self.sequence == 0 && creature.bond == 0 {
+                Ok(0)
+            } else {
+                Err("invalid_receipt")
+            };
+        };
+        if self.sequence == 0 || self.sequence > self.revision || play.player() != creature.player {
+            return Err("invalid_receipt");
+        }
+
+        // Every learned response needs a play. A final repeated response may need one more.
+        let mut required = u64::from(creature.bond);
+        match play {
+            Play::Companion(play) => {
+                if state.clone().apply(play)?.bond_changed {
+                    return Err("missing_memory");
+                }
+                if creature.memories.last() != Some(&play.response) {
+                    required += 1;
+                }
+            }
+            Play::Basket { .. } if self.sequence <= required => return Err("invalid_basket_receipt"),
+            Play::Basket { .. } => (),
+        }
+        self.sequence.checked_sub(required).ok_or("inconsistent_sequence")
     }
 }

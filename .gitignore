@@ -6,6 +6,8 @@
 /game/DerivedDataCache/
 /game/Intermediate/
 /game/Saved/
+/game/Saved_*/
 /game/.vs/
 *.sln
 *.code-workspace
+__pycache__/

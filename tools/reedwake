@@ -8,7 +8,8 @@ project="$PWD/game/Kinweave.uproject"
 game_port="${REEDWAKE_PORT:-7777}"
 world_port="${KINWEAVE_PORT:-8787}"
 flags=(-MULTIHOME=127.0.0.1 -nosplash)
-window=(-game -windowed -ResX=1280 -ResY=720)
+# Window mode and size come from the options menu (defaults in DefaultGameUserSettings.ini).
+window=(-game)
 case "${1:-}" in
     build)
         (cd web && cargo build --locked --bin clearing)
@@ -42,8 +43,37 @@ case "${1:-}" in
     offline)
         exec "$editor" "$project" -KinweaveOffline "${flags[@]}" "${window[@]}"
         ;;
+    local)
+        shift
+        extra_args=()
+        split_screen=0
+        offline=0
+        for arg in "$@"; do
+            case "$arg" in
+                --split) split_screen=1 ;;
+                --gamepad-p2) extra_args+=(-KinweaveGamepadP2) ;;
+                --horizontal) extra_args+=(-KinweaveSplitHorizontal) ;;
+                --offline) offline=1 ;;
+                *)
+                    echo 'Usage: tools/reedwake local [--split] [--gamepad-p2] [--horizontal] [--offline]' >&2
+                    exit 2
+                    ;;
+            esac
+        done
+        if (( split_screen )); then
+            local_args=(-game -windowed -ResX=1600 -ResY=800 -KinweaveSplitScreen ${extra_args[@]+"${extra_args[@]}"})
+        else
+            local_args=(-game -KinweaveDualWindow ${extra_args[@]+"${extra_args[@]}"})
+        fi
+        if (( offline )); then
+            local_args+=(-KinweaveOffline)
+        else
+            local_args+=("-KinweavePort=$world_port")
+        fi
+        exec "$editor" "$project" /Engine/Maps/Entry "${flags[@]}" "${local_args[@]}"
+        ;;
     *)
-        echo 'Usage: tools/reedwake build|game-build|world|host|join|offline' >&2
+        echo 'Usage: tools/reedwake build|game-build|world|host|join|offline|local [--split] [--gamepad-p2] [--horizontal] [--offline]' >&2
         exit 2
         ;;
 esac

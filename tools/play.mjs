@@ -1,7 +1,11 @@
 // Stand in for a trusted Unreal server. These reactions illustrate the design.
-const [player, action, override] = process.argv.slice(2);
-if (player && (!['p1', 'p2'].includes(player) || !['retrieve', 'throw', 'kick'].includes(action))) {
+const args = process.argv.slice(2);
+const [player, action, override] = args;
+const basket = ['gather', 'weave', 'score'].includes(action);
+const validAction = basket ? args.length === 2 : ['retrieve', 'throw', 'kick'].includes(action) && args.length <= 3;
+if (args.length && (!['p1', 'p2'].includes(player) || !validAction)) {
     console.error('Usage: node tools/play.mjs [p1|p2 throw|kick|retrieve [response]]');
+    console.error('       node tools/play.mjs p1|p2 gather|weave|score');
     process.exit(2);
 }
 
@@ -23,10 +27,16 @@ const timer = setTimeout(() => {
 socket.onmessage = ({ data }) => {
     const frame = JSON.parse(data);
     if (frame.type === 'snapshot' && !pending && player) {
-        const creature = frame.state.creatures.find(c => c.player === player);
-        const play = { player, creature: creature.id, action, response: override ?? reaction(creature) };
+        const play = { player, action };
+        if (basket) {
+            console.log(`${player} · ${action} → First Basket`);
+        } else {
+            const creature = frame.state.creatures.find(c => c.player === player);
+            play.creature = creature.id;
+            play.response = override ?? reaction(creature);
+            console.log(`${player} · ${action} → ${creature.id} · ${play.response}`);
+        }
         pending = { type: 'observe', sequence: frame.next[player], play };
-        console.log(`${player} · ${action} → ${creature.id} · ${play.response}`);
         socket.send(JSON.stringify(pending));
     } else if (frame.type === 'ack') {
         acknowledged = true;
@@ -34,6 +44,7 @@ socket.onmessage = ({ data }) => {
         socket.send(JSON.stringify({ type: 'sync' }));
     } else if (frame.type === 'snapshot' && (!player || acknowledged)) {
         console.log(`Reedwake · revision ${frame.revision}`);
+        console.log(`First Basket · ${frame.state.basket}`);
         for (const creature of frame.state.creatures) {
             const { id, player, personality, bond, memories } = creature;
             console.log(`${player} · ${id} (${personality}) · bond ${bond} · memories ${memories.join(', ') || 'none'}`);

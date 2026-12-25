@@ -159,7 +159,7 @@ impl Region {
             }
         };
         let _ = reply.send(json!({
-            "type":"ack", "player":play.player, "sequence":sequence, "revision":revision, "duplicate":duplicate
+            "type":"ack", "player":play.player(), "sequence":sequence, "revision":revision, "duplicate":duplicate
         }));
         Ok(())
     }

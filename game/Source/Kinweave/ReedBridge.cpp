@@ -5,6 +5,8 @@
 #include "IWebSocket.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ReedBasket.h"
+#include "ReedGameMode.h"
 #include "Serialization/JsonSerializer.h"
 #include "TimerManager.h"
 #include "WebSocketsModule.h"
@@ -17,6 +19,7 @@ void UReedBridge::BeginPlay()
     if (GetWorld()->GetNetMode() == NM_Client) return;
 
     bOffline = FParse::Param(FCommandLine::Get(), TEXT("KinweaveOffline"));
+    PublishSaveStatus();
     if (bOffline) return;
 
     int32 Port = 8787;
@@ -62,8 +65,59 @@ void UReedBridge::Disconnect()
 void UReedBridge::Retry()
 {
     Disconnect();
+    PublishSaveStatus();
     UE_LOG(LogReedBridge, Display, TEXT("Reconnecting to %s in two seconds"), *Url);
     GetWorld()->GetTimerManager().SetTimer(Timer, this, &UReedBridge::Connect, 2.f);
+}
+
+void UReedBridge::BindBasket(AReedBasket* InBasket)
+{
+    Basket = InBasket;
+    PublishSaveStatus();
+}
+
+void UReedBridge::PublishSaveStatus()
+{
+    if (Basket)
+    {
+        Basket->SetSaveStatus(bReady, bOffline, DeferredScorer != 0 ||
+            Pending.ContainsByPredicate([](const FObservation& Play) { return Play.bBasket; }));
+    }
+}
+
+bool UReedBridge::CanAdvanceBasket(int32 Slot) const
+{
+    return Basket && (Slot == 1 || Slot == 2) && Basket->GetStage() < EReedBasketStage::Woven &&
+        (bOffline || (bReady && !Pending.ContainsByPredicate([Slot](const FObservation& Play)
+        {
+            return Play.Slot == Slot || Play.bBasket;
+        })));
+}
+
+void UReedBridge::AdvanceBasket(int32 Slot)
+{
+    if (!CanAdvanceBasket(Slot)) return;
+    const bool bGather = Basket->GetStage() == EReedBasketStage::Empty;
+    if (bOffline)
+    {
+        Basket->SetStage(bGather ? EReedBasketStage::Gathered : EReedBasketStage::Woven);
+        return;
+    }
+    Queue(Slot, bGather ? TEXT("gather") : TEXT("weave"));
+}
+
+void UReedBridge::RecordBasketScore(int32 Slot)
+{
+    if (!Basket || Basket->GetStage() != EReedBasketStage::Woven || (Slot != 1 && Slot != 2)) return;
+    if (bOffline)
+    {
+        Basket->SetStage(EReedBasketStage::Scored);
+        return;
+    }
+    if (Basket->IsSaving()) return;
+    DeferredScorer = Slot;
+    PublishSaveStatus();
+    SendNext();
 }
 
 void UReedBridge::Observe(int32 Slot, const FString& Action, const FString& Response)
@@ -72,6 +126,7 @@ void UReedBridge::Observe(int32 Slot, const FString& Action, const FString& Resp
     if (bOffline)
     {
         if (Slot == 2 && Action == TEXT("retrieve") && Response == TEXT("inspect")) bInspected = true;
+        if (Response == TEXT("sense_current")) bSensedCurrent[Slot - 1] = true;
         return;
     }
     if (!bReady || Pending.ContainsByPredicate([Slot](const FObservation& Play) { return Play.Slot == Slot; }))
@@ -80,20 +135,29 @@ void UReedBridge::Observe(int32 Slot, const FString& Action, const FString& Resp
         return;
     }
 
+    Queue(Slot, Action, &Response);
+}
+
+void UReedBridge::Queue(int32 Slot, const FString& Action, const FString* CreatureResponse)
+{
     // Retry this exact payload even if a reconnect snapshot has already advanced the sequence.
-    FObservation& Play = Pending.Add_GetRef({Slot, Next[Slot - 1], {}});
+    FObservation& Play = Pending.Add_GetRef({Slot, Next[Slot - 1], {}, CreatureResponse == nullptr});
     auto Writer = TJsonWriterFactory<>::Create(&Play.Message);
     Writer->WriteObjectStart();
     Writer->WriteValue(TEXT("type"), TEXT("observe"));
     Writer->WriteValue(TEXT("sequence"), Play.Sequence);
     Writer->WriteObjectStart(TEXT("play"));
     Writer->WriteValue(TEXT("player"), Slot == 1 ? TEXT("p1") : TEXT("p2"));
-    Writer->WriteValue(TEXT("creature"), Slot == 1 ? TEXT("pip") : TEXT("moss"));
     Writer->WriteValue(TEXT("action"), Action);
-    Writer->WriteValue(TEXT("response"), Response);
+    if (CreatureResponse)
+    {
+        Writer->WriteValue(TEXT("creature"), Slot == 1 ? TEXT("pip") : TEXT("moss"));
+        Writer->WriteValue(TEXT("response"), *CreatureResponse);
+    }
     Writer->WriteObjectEnd();
     Writer->WriteObjectEnd();
     Writer->Close();
+    PublishSaveStatus();
     SendNext();
 }
 
@@ -114,6 +178,18 @@ void UReedBridge::SendNext()
         UE_LOG(LogReedBridge, Warning, TEXT("Retry limit reached for p%d, using the latest snapshot"), Pending[0].Slot);
         Pending.RemoveAt(0);
     }
+    // Allocate the next sequence only after the previous observation has settled.
+    if (DeferredScorer && Pending.IsEmpty())
+    {
+        const int32 Slot = DeferredScorer;
+        DeferredScorer = 0;
+        if (Basket->GetStage() == EReedBasketStage::Woven)
+        {
+            Queue(Slot, TEXT("score"));
+            return;
+        }
+    }
+    PublishSaveStatus();
     if (Pending.IsEmpty()) return;
     bInFlight = true;
     ++Pending[0].Attempts;
@@ -124,8 +200,21 @@ void UReedBridge::SendNext()
 void UReedBridge::Sync()
 {
     bReady = false;
+    PublishSaveStatus();
     Socket->Send(TEXT("{\"type\":\"sync\"}"));
     GetWorld()->GetTimerManager().SetTimer(Timer, this, &UReedBridge::Retry, 5.f);
+}
+
+bool UReedBridge::ReadBasket(const FJsonObject& State)
+{
+    FString Stage;
+    if (!Basket || !State.TryGetStringField(TEXT("basket"), Stage)) return false;
+    if (Stage == TEXT("empty")) Basket->SetStage(EReedBasketStage::Empty);
+    else if (Stage == TEXT("gathered")) Basket->SetStage(EReedBasketStage::Gathered);
+    else if (Stage == TEXT("woven")) Basket->SetStage(EReedBasketStage::Woven);
+    else if (Stage == TEXT("scored")) Basket->SetStage(EReedBasketStage::Scored);
+    else return false;
+    return true;
 }
 
 bool UReedBridge::ReadSnapshot(const FJsonObject& Frame)
@@ -141,16 +230,29 @@ bool UReedBridge::ReadSnapshot(const FJsonObject& Frame)
         || !Frame.TryGetObjectField(TEXT("state"), State)
         || !(*State)->TryGetArrayField(TEXT("creatures"), Creatures)) return false;
 
+    bool bFoundPip = false;
+    bool bFoundMoss = false;
     for (const auto& Value : *Creatures)
     {
         const TSharedPtr<FJsonObject>* Creature;
-        if (!Value->TryGetObject(Creature) || (*Creature)->GetStringField(TEXT("id")) != TEXT("moss")) continue;
+        if (!Value->TryGetObject(Creature)) continue;
+        const FString Id = (*Creature)->GetStringField(TEXT("id"));
+        if (Id != TEXT("pip") && Id != TEXT("moss")) continue;
         TArray<FString> Memories;
         if (!(*Creature)->TryGetStringArrayField(TEXT("memories"), Memories)) return false;
-        bInspected = Memories.Contains(TEXT("inspect"));
-        return true;
+        if (Id == TEXT("pip"))
+        {
+            bSensedCurrent[0] = Memories.Contains(TEXT("sense_current"));
+            bFoundPip = true;
+        }
+        else
+        {
+            bInspected = Memories.Contains(TEXT("inspect"));
+            bSensedCurrent[1] = Memories.Contains(TEXT("sense_current"));
+            bFoundMoss = true;
+        }
     }
-    return false;
+    return bFoundPip && bFoundMoss && ReadBasket(**State);
 }
 
 void UReedBridge::Receive(const FString& Message)
@@ -165,6 +267,10 @@ void UReedBridge::Receive(const FString& Message)
     {
         if (!ReadSnapshot(*Frame)) return Retry();
         bReady = true;
+        if (AReedGameMode* Mode = Cast<AReedGameMode>(GetOwner()))
+        {
+            Mode->SyncCreatureMemories();
+        }
         UE_LOG(LogReedBridge, Display, TEXT("Reedwake ready at revision %llu"), Revision);
     }
     else if (Type == TEXT("event"))
@@ -177,8 +283,22 @@ void UReedBridge::Receive(const FString& Message)
         if (Player != TEXT("p1") && Player != TEXT("p2")) return Sync();
         ++Next[Player == TEXT("p1") ? 0 : 1];
         Revision = Incoming;
-        if (Player == TEXT("p2") && (*Play)->GetStringField(TEXT("response")) == TEXT("inspect"))
+        FString Response;
+        if (!(*Play)->TryGetStringField(TEXT("response"), Response))
+        {
+            const TSharedPtr<FJsonObject>* Event;
+            if (!Frame->TryGetObjectField(TEXT("event"), Event) || !ReadBasket(**Event)) return Sync();
+        }
+        if (Player == TEXT("p2") && Response == TEXT("inspect"))
             bInspected = true;
+        if (Response == TEXT("sense_current"))
+        {
+            bSensedCurrent[Player == TEXT("p1") ? 0 : 1] = true;
+            if (AReedGameMode* Mode = Cast<AReedGameMode>(GetOwner()))
+            {
+                Mode->SyncCreatureMemories();
+            }
+        }
     }
     else if (Type == TEXT("ack") && bInFlight)
     {

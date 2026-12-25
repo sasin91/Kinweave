@@ -6,6 +6,6 @@ public class Kinweave : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
-        PrivateDependencyModuleNames.AddRange(new[] { "Json", "WebSockets" });
+        PrivateDependencyModuleNames.AddRange(new[] { "AnimationCore", "ApplicationCore", "EngineSettings", "Json", "ProceduralMeshComponent", "Slate", "SlateCore", "WebSockets" });
     }
 }
