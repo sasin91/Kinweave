@@ -72,3 +72,10 @@ The [test harness](docs/verification.md) uses disposable directories and ephemer
 ## Read next
 
 [Vision](docs/game-vision.md) · [Play rules](docs/game-design.md) · [Review and development plan](docs/roadmap.md) · [Architecture and wire protocol](docs/architecture.md) · [Framework findings](docs/framework.md)
+
+## License
+
+[MIT](LICENSE), with two exceptions:
+
+- `game/Content/Characters/Mannequins` is Epic Games content under [Epic's own terms](https://www.unrealengine.com/eula). The MIT license does not cover it.
+- `web/` started from the Laravel Rust starter and keeps [its MIT notice](web/LICENSE.md).
